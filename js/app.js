@@ -13,6 +13,7 @@ const VIEWS = ['schedule', 'clients', 'finance', 'services', 'settings'];
 
 let lastRenderedView = null;
 let deferredPrompt = null;
+const dismissedReminders = new Set();
 
 // ---------- отрисовка ----------
 
@@ -74,6 +75,7 @@ function render() {
     settings: () => V.viewSettings(ctx.db, ctx.state),
   };
   viewEl.innerHTML = (renderers[ctx.state.view] || renderers.schedule)();
+  updateReminderBar();
   if (lastRenderedView !== ctx.state.view) {
     viewEl.classList.remove('view-anim');
     void viewEl.offsetWidth;
@@ -164,6 +166,7 @@ function resetViewState() {
   ctx.state.scheduleDate = S.todayISO();
   ctx.state.finAnchor = S.todayISO();
   ctx.state.clientQuery = '';
+  dismissedReminders.clear();
   lastRenderedView = null;
 }
 
@@ -199,9 +202,22 @@ async function clearAll() {
   toast('Все данные удалены');
 }
 
-function systemNotify(title, body) {
+function systemNotify(title, body, data = {}) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const opts = { body, icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'smena-appt' };
+  const apptId = data.apptId || null;
+  const opts = {
+    body,
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: apptId ? `smena-appt-${apptId}` : 'smena-appt',
+    lang: 'ru',
+    data: {
+      apptId,
+      kind: data.kind || 'appt',
+      url: `./index.html${apptId ? `#appt=${encodeURIComponent(apptId)}` : ''}`,
+    },
+  };
+  if (data.kind === 'client-reminder') opts.requireInteraction = true;
   try {
     // На iPhone уведомления показывает только сервис-воркер (new Notification там не работает)
     if ('serviceWorker' in navigator) {
@@ -219,6 +235,10 @@ async function askNotify() {
     toast('Браузер не поддерживает уведомления');
     return;
   }
+  if (S.isIOS() && !S.isStandalone()) {
+    toast('На iPhone уведомления работают только у приложения на экране «Домой». Установите «Смену»: «Поделиться» → «На экран „Домой“».', { duration: 6000 });
+    return;
+  }
   let perm;
   try {
     perm = await Notification.requestPermission();
@@ -227,7 +247,7 @@ async function askNotify() {
   }
   if (perm === 'granted') {
     toast('Уведомления включены');
-    systemNotify('Смена', 'Уведомления о ближайших записях включены');
+    systemNotify('Смена', 'Уведомления включены: «Смена» напомнит, когда придёт время отправить SMS клиенту', { kind: 'test' });
   } else if (perm === 'denied') {
     toast('Уведомления запрещены в настройках браузера');
   } else {
@@ -307,22 +327,116 @@ async function handleAction(action, data) {
 
 // ---------- напоминания и линия «сейчас» ----------
 
+function apptWhenText(a) {
+  const today = S.todayISO();
+  if (a.date === today) return `сегодня, ${a.start}`;
+  if (a.date === S.addDays(today, 1)) return `завтра, ${a.start}`;
+  return `${S.fmtDateShort(a.date)}, ${a.start}`;
+}
+
+function dueClientReminders(now = Date.now()) {
+  return ctx.db.appointments
+    .filter((a) => !a.remindedAt && !dismissedReminders.has(a.id) && S.reminderDue(a, ctx.db.settings, now))
+    .sort((x, y) => S.apptDateTime(x) - S.apptDateTime(y));
+}
+
+function updateReminderBar() {
+  const bar = document.getElementById('reminder-bar');
+  if (!bar) return;
+  const due = dueClientReminders();
+  if (!due.length) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const a = due[0];
+  const more = due.length > 1 ? `<span class="reminder-bar__more">ещё ${due.length - 1}</span>` : '';
+  bar.hidden = false;
+  bar.innerHTML = `<div class="reminder-bar__inner">
+    <span class="reminder-bar__icon" aria-hidden="true">${icon('bell', 20)}</span>
+    <div class="reminder-bar__body">
+      <div class="reminder-bar__eyebrow">Пора напомнить клиенту${more}</div>
+      <div class="reminder-bar__title">${esc(a.clientName)} · ${esc(apptWhenText(a))}</div>
+      <div class="reminder-bar__sub">${esc(S.serviceNames(a))} · напоминание ещё не отправлено</div>
+    </div>
+    <button type="button" class="reminder-bar__btn" data-remind-open="${esc(a.id)}">${icon('message', 15)} Открыть запись</button>
+    <button type="button" class="reminder-bar__close" data-remind-dismiss="${esc(a.id)}" aria-label="Скрыть напоминание до следующего открытия приложения">${icon('x', 16)}</button>
+  </div>`;
+}
+
+function openApptById(id, opts = {}) {
+  if (!id) return false;
+  const appt = ctx.db.appointments.find((a) => a.id === id);
+  if (!appt) return false;
+  openApptForm({ id });
+  if (opts.focusRemind) {
+    setTimeout(() => {
+      const box = document.querySelector('[data-remind]');
+      if (!box || box.hidden) return;
+      box.scrollIntoView({ block: 'center' });
+      const btn = box.querySelector('[data-remind-send="sms"]');
+      if (btn && window.innerWidth > 640) btn.focus({ preventScroll: true });
+    }, 140);
+  }
+  return true;
+}
+
+function consumeHashAppt() {
+  const m = /(?:^#|&)appt=([^&]+)/.exec(location.hash || '');
+  if (!m) return;
+  let id = m[1];
+  try { id = decodeURIComponent(id); } catch (e) { /* ignore */ }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ }
+  openApptById(id, { focusRemind: true });
+}
+
 function checkReminders() {
   const now = Date.now();
-  const lead = (Number(ctx.db.settings.reminderMin) || 60) * 60000;
   const notified = S.loadNotified();
   let changed = false;
+  const fresh = [];
 
   for (const a of ctx.db.appointments) {
-    if (a.status !== 'planned') continue;
-    const t = S.apptDateTime(a).getTime();
-    if (t >= now && t - now <= lead && !notified[a.id]) {
-      notified[a.id] = new Date().toISOString();
-      changed = true;
-      const mins = Math.max(1, Math.round((t - now) / 60000));
-      toast(`Через ${mins} ${S.plural(mins, 'минуту', 'минуты', 'минут')} — ${a.clientName}: ${S.serviceNames(a)}`, { duration: 6500 });
-      systemNotify('Скоро запись', `${a.start} · ${a.clientName} — ${S.serviceNames(a)}`);
-    }
+    if (!S.reminderDue(a, ctx.db.settings, now)) continue;
+    if (notified[a.id]) continue;
+    notified[a.id] = new Date(now).toISOString();
+    changed = true;
+    fresh.push(a);
+  }
+  fresh.sort((x, y) => S.apptDateTime(x) - S.apptDateTime(y));
+
+  const toRemind = fresh.filter((a) => !a.remindedAt);
+  const soon = fresh.filter((a) => !!a.remindedAt);
+
+  if (toRemind.length) {
+    const first = toRemind[0];
+    const n = toRemind.length;
+    const when = apptWhenText(first);
+    toast(
+      n === 1
+        ? `Пора напомнить: ${first.clientName} — ${when}. Напоминание клиенту ещё не отправлено.`
+        : `Пора напомнить клиентам (${n}): ${first.clientName} и ещё ${n - 1}. Напоминание клиенту ещё не отправлено.`,
+      { duration: 7500 }
+    );
+    systemNotify(
+      n === 1 ? 'Пора напомнить клиенту' : `Пора напомнить клиентам (${n})`,
+      n === 1
+        ? `${first.clientName} · ${when} — ${S.serviceNames(first)}. Нажмите, чтобы открыть запись и отправить SMS.`
+        : `${first.clientName} — ${when}. Ближайшая из ${n} записей: откройте «Смену» и отправьте SMS.`,
+      { apptId: first.id, kind: 'client-reminder' }
+    );
+  }
+
+  if (soon.length) {
+    const first = soon[0];
+    const n = soon.length;
+    const when = apptWhenText(first);
+    toast(n === 1 ? `Скоро запись: ${first.clientName} — ${when}` : `Скоро запись: ${first.clientName} и ещё ${n - 1}`, { duration: 6500 });
+    systemNotify(
+      n === 1 ? 'Скоро запись' : `Скоро запись (${n})`,
+      `${first.clientName} · ${when} — ${S.serviceNames(first)}`,
+      { apptId: first.id, kind: 'appt' }
+    );
   }
 
   const cutoff = now - 3 * 24 * 3600 * 1000;
@@ -333,6 +447,7 @@ function checkReminders() {
     }
   }
   if (changed) S.saveNotified(notified);
+  updateReminderBar();
 }
 
 function updateNowLine() {
@@ -468,6 +583,32 @@ function bindEvents() {
     if (ctx.state.view === 'settings') render();
     toast('«Смена» установлена');
   });
+
+  const reminderBar = document.getElementById('reminder-bar');
+  if (reminderBar) {
+    reminderBar.addEventListener('click', (e) => {
+      const openBtn = e.target.closest('[data-remind-open]');
+      if (openBtn) {
+        openApptById(openBtn.dataset.remindOpen, { focusRemind: true });
+        return;
+      }
+      const dismissBtn = e.target.closest('[data-remind-dismiss]');
+      if (dismissBtn) {
+        dismissedReminders.add(dismissBtn.dataset.remindDismiss);
+        updateReminderBar();
+      }
+    });
+  }
+
+  window.addEventListener('hashchange', consumeHashAppt);
+
+  // клик по системному уведомлению: сервис-воркер просит открыть нужную запись
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      const d = e.data;
+      if (d && d.type === 'smena:open-appt') openApptById(d.apptId, { focusRemind: true });
+    });
+  }
 }
 
 function updateSmsPreview(template) {
@@ -493,7 +634,8 @@ function applySetting(key, value) {
     }
   } else if (key === 'reminderMin') {
     const v = Number(value);
-    s.reminderMin = [15, 30, 60, 120].includes(v) ? v : 60;
+    s.reminderMin = S.REMINDER_OPTIONS.includes(v) ? v : S.REMINDER_DEFAULT_MIN;
+    s.reminderV2 = true;
   } else if (key === 'masterName') {
     s.masterName = String(value).trim().slice(0, 60) || 'Мастер';
   } else if (key === 'specialty') {
@@ -525,6 +667,7 @@ function init() {
   bindEvents();
   render();
   updateNowLine();
+  consumeHashAppt();
 
   setTimeout(checkReminders, 900);
   setInterval(() => {

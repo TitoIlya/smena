@@ -1,6 +1,6 @@
 // Смена — сервис-воркер: офлайн-кэш оболочки (cache-first)
 
-const CACHE = 'smena-v2';
+const CACHE = 'smena-v3';
 
 const FONTS = [
   'onest-400-cyrillic.woff2', 'onest-400-latin.woff2',
@@ -84,14 +84,22 @@ self.addEventListener('fetch', (event) => {
 // ---------- уведомления ----------
 
 self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data || {};
+  const apptId = data.apptId || null;
   event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
-        if ('focus' in client) return client.focus();
-      }
-      if (self.clients.openWindow) return self.clients.openWindow('./index.html');
-      return undefined;
-    })
-  );
+  event.waitUntil((async () => {
+    const scope = self.registration.scope;
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of list) {
+      if (!client.url.startsWith(scope)) continue;
+      try {
+        if ('focus' in client) await client.focus();
+        client.postMessage({ type: 'smena:open-appt', apptId });
+        return;
+      } catch (e) { /* пробуем следующее окно */ }
+    }
+    const url = new URL('./index.html', scope);
+    if (apptId) url.hash = `appt=${encodeURIComponent(apptId)}`;
+    if (self.clients.openWindow) return self.clients.openWindow(url.href);
+  })());
 });

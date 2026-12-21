@@ -525,12 +525,14 @@ export function openApptForm(opts = {}) {
     if (existing) {
       const timeChanged = existing.date !== d || existing.start !== t;
       const clientChanged = existing.clientId !== client.id;
+      const becamePlanned = prevStatus !== 'planned' && status === 'planned';
       Object.assign(existing, payload);
       if (timeChanged || clientChanged) {
-        S.forgetNotified(existing.id);
         delete existing.remindedAt;
         delete existing.remindedVia;
       }
+      // изменилось время/клиент или запись снова активна — напоминание мастеру должно сработать заново
+      if (timeChanged || clientChanged || becamePlanned) S.forgetNotified(existing.id);
     } else {
       const created = { id: S.uid('a'), createdAt: new Date().toISOString(), ...payload };
       db.appointments.push(created);

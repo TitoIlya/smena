@@ -386,6 +386,122 @@ body.modal-open { overflow: hidden; }
 }
 .toast.is-out { animation: toastOut .2s ease both; }
 
+/* ---------- баннер «пора напомнить клиенту» ---------- */
+
+.reminder-bar {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  width: calc(100% - 80px);
+  max-width: 1080px;
+  margin: 18px auto 0;
+  border-radius: 22px;
+  background: linear-gradient(118deg, #32183D 0%, #651D46 58%, #981D4D 100%);
+  color: #FFFFFF;
+  box-shadow: 0 18px 36px -20px rgba(31, 21, 43, .75);
+  animation: toastIn .24s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+.reminder-bar__inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+}
+
+.reminder-bar__icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .13);
+  color: #FFD1E0;
+}
+
+.reminder-bar__body { flex: 1; min-width: 0; }
+
+.reminder-bar__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #FFC2D8;
+}
+
+.reminder-bar__more {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .18);
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.reminder-bar__title {
+  margin-top: 2px;
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: #FFFFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reminder-bar__sub {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #EBD9F0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reminder-bar__btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: var(--rose-deep);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 8px 16px -10px rgba(0, 0, 0, .55);
+}
+.reminder-bar__btn:hover { background: #FFF1F7; }
+.reminder-bar__btn svg { flex: none; }
+
+.reminder-bar__close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #E7D2EF;
+  cursor: pointer;
+}
+.reminder-bar__close:hover { background: rgba(255, 255, 255, .12); color: #FFFFFF; }
+
 /* ---------- анимации ---------- */
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -403,6 +519,7 @@ body.modal-open { overflow: hidden; }
   #app { grid-template-columns: 226px minmax(0, 1fr); }
   .sidebar { padding-left: 14px; padding-right: 14px; }
   .page { padding: 28px 28px 56px; }
+  .reminder-bar { width: calc(100% - 56px); margin-top: 14px; }
   .master-card__name, .master-card__spec { max-width: 122px; }
 }
 
@@ -505,6 +622,19 @@ body.modal-open { overflow: hidden; }
   .page-head { margin-bottom: 18px; }
 
   .toast-root { bottom: calc(82px + env(safe-area-inset-bottom)); }
+
+  .reminder-bar {
+    top: calc(55px + env(safe-area-inset-top));
+    width: calc(100% - 32px);
+    margin: 10px auto 0;
+    border-radius: 20px;
+  }
+  .reminder-bar__inner { flex-wrap: wrap; gap: 9px 10px; padding: 11px 11px 11px 12px; }
+  .reminder-bar__icon { order: 1; width: 34px; height: 34px; border-radius: 11px; }
+  .reminder-bar__body { order: 2; flex: 1 1 calc(100% - 96px); }
+  .reminder-bar__close { order: 3; }
+  .reminder-bar__btn { order: 4; flex: 1 1 100%; justify-content: center; height: 40px; }
+  .reminder-bar__sub { white-space: normal; }
 
   .kpi { min-height: 84px; padding: 14px 15px; }
   .kpi__val { font-size: 19px; }

@@ -29,12 +29,15 @@ export const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', '
 export const WEEKDAYS_LONG = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
 export const WEEKDAYS_SHORT = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 
+export const REMINDER_OPTIONS = [15, 30, 60, 120, 180, 1440];
+export const REMINDER_DEFAULT_MIN = 1440;
+
 export const DEFAULT_SETTINGS = {
   masterName: 'Алина Соколова',
   specialty: 'мастер шугаринга и депиляции',
   workStart: 9,
   workEnd: 21,
-  reminderMin: 60,
+  reminderMin: REMINDER_DEFAULT_MIN,
   smsTemplate: DEFAULT_SMS_TEMPLATE,
 };
 
@@ -178,6 +181,28 @@ export function apptDateTime(a) {
   const [h, m] = String(a.start).split(':').map(Number);
   d.setHours(h || 0, m || 0, 0, 0);
   return d;
+}
+
+/**
+ * Момент, с которого пора напоминать мастеру о записи.
+ * Для 1440 минут («за день») — с 00:00 кануна записи, чтобы подсказка ждала в приложении весь предыдущий день.
+ */
+export function reminderStartMs(a, reminderMin) {
+  const lead = REMINDER_OPTIONS.includes(Number(reminderMin)) ? Number(reminderMin) : REMINDER_DEFAULT_MIN;
+  const t = apptDateTime(a).getTime();
+  if (lead === 1440) {
+    const d = fromISO(a.date);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).getTime();
+  }
+  return t - lead * 60000;
+}
+
+/** Нужно ли напоминать мастеру о planned-записи в момент now (запись ещё не началась) */
+export function reminderDue(a, settings, now = Date.now()) {
+  if (!a || a.status !== 'planned') return false;
+  const t = apptDateTime(a).getTime();
+  if (!Number.isFinite(t) || t < now) return false;
+  return now >= reminderStartMs(a, settings && settings.reminderMin);
 }
 
 export function apptsOn(db, date) {
@@ -399,10 +424,15 @@ export function expenseCategory(name) {
 
 export function normalizeDb(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const settings = { ...DEFAULT_SETTINGS, ...(src.settings && typeof src.settings === 'object' ? src.settings : {}) };
+  const srcSettings = src.settings && typeof src.settings === 'object' ? src.settings : {};
+  const settings = { ...DEFAULT_SETTINGS, ...srcSettings };
   settings.workStart = clampHour(settings.workStart, 0, 22, DEFAULT_SETTINGS.workStart);
   settings.workEnd = clampHour(settings.workEnd, settings.workStart + 1, 24, DEFAULT_SETTINGS.workEnd);
-  settings.reminderMin = [15, 30, 60, 120].includes(Number(settings.reminderMin)) ? Number(settings.reminderMin) : 60;
+  let rem = Number(settings.reminderMin);
+  // В старых версиях значением по умолчанию был час — такие базы один раз переводим на «за день»
+  if (src.settings && !srcSettings.reminderV2 && rem === 60) rem = REMINDER_DEFAULT_MIN;
+  settings.reminderMin = REMINDER_OPTIONS.includes(rem) ? rem : REMINDER_DEFAULT_MIN;
+  settings.reminderV2 = true;
   settings.masterName = String(settings.masterName ?? DEFAULT_SETTINGS.masterName);
   settings.specialty = String(settings.specialty ?? DEFAULT_SETTINGS.specialty);
   settings.smsTemplate = String(settings.smsTemplate ?? DEFAULT_SMS_TEMPLATE).slice(0, 400);
@@ -430,7 +460,14 @@ export function emptyDb(settings) {
 export function loadDb() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return normalizeDb(JSON.parse(raw));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const db = normalizeDb(parsed);
+      // один раз сохраняем нормализованные настройки (например, миграцию напоминания на «за день»)
+      const old = parsed && parsed.settings;
+      if (!old || old.reminderMin !== db.settings.reminderMin || old.reminderV2 !== true) saveDb(db);
+      return db;
+    }
   } catch (e) {
     console.warn('Не удалось прочитать данные, загружаем демо-набор', e);
   }
