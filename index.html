@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Смена — запись и клиенты для мастера</title>
+  <meta name="description" content="Смена — простое приложение для мастера шугаринга и депиляции: расписание записей, база клиентов, SMS-напоминания, услуги и финансы. Работает офлайн, данные хранятся на устройстве.">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#1F152B">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" type="image/png" sizes="256x256" href="./icons/favicon-256.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Смена">
+  <link rel="stylesheet" href="./css/fonts.css">
+  <link rel="stylesheet" href="./css/base.css">
+  <link rel="stylesheet" href="./css/views.css">
+  <link rel="stylesheet" href="./css/views-finance.css">
+  <link rel="stylesheet" href="./css/overlays.css">
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <button type="button" class="brand" data-nav="schedule" aria-label="Смена — на главную">
+        <span class="brand__name display">Смена<span class="brand__dot" aria-hidden="true"></span></span>
+        <span class="brand__tag">запись и клиенты</span>
+      </button>
+
+      <nav class="nav" aria-label="Разделы">
+        <button type="button" class="nav__item" data-nav="schedule">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          <span>Расписание</span>
+        </button>
+        <button type="button" class="nav__item" data-nav="clients">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.3 2.9-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><path d="M16 4.6a3.2 3.2 0 0 1 0 6.1"/><path d="M17.8 14.9c2.2.7 3.7 2.4 3.7 5.1"/></svg>
+          <span>Клиенты</span>
+        </button>
+        <button type="button" class="nav__item" data-nav="finance">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></svg>
+          <span>Финансы</span>
+        </button>
+        <button type="button" class="nav__item" data-nav="services">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>
+          <span>Услуги</span>
+        </button>
+        <button type="button" class="nav__item" data-nav="settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          <span>Настройки</span>
+        </button>
+      </nav>
+
+      <div class="sidebar__spacer"></div>
+      <div id="side-card"></div>
+      <p class="sidebar__foot">Данные хранятся только на этом устройстве</p>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button type="button" class="topbar__brand display" data-nav="schedule" aria-label="Смена — на главную">Смена<span class="brand__dot" aria-hidden="true"></span></button>
+        <button type="button" class="topbar__avatar" data-nav="settings" id="top-avatar" aria-label="Профиль и настройки">АС</button>
+      </header>
+      <main id="view" class="view"></main>
+    </div>
+
+    <nav class="tabbar" aria-label="Разделы">
+      <button type="button" class="tab" data-nav="schedule">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Расписание</span>
+      </button>
+      <button type="button" class="tab" data-nav="clients">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.3 2.9-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><path d="M16 4.6a3.2 3.2 0 0 1 0 6.1"/><path d="M17.8 14.9c2.2.7 3.7 2.4 3.7 5.1"/></svg>
+        <span>Клиенты</span>
+      </button>
+      <button type="button" class="tab" data-nav="finance">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></svg>
+        <span>Финансы</span>
+      </button>
+      <button type="button" class="tab" data-nav="services">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>
+        <span>Услуги</span>
+      </button>
+      <button type="button" class="tab" data-nav="settings">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+        <span>Настройки</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="confirm-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <noscript>
+    <div style="padding:24px;font-family:sans-serif">Для работы приложения «Смена» нужен включённый JavaScript.</div>
+  </noscript>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

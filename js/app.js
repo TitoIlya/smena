@@ -1,0 +1,545 @@
+// Смена — точка входа: состояние, навигация, события, напоминания
+
+import * as S from './store.js';
+import { ctx, pad2 } from './ctx.js';
+import { icon } from './icons.js';
+import { esc, toast, closeSheet, sheetOpen, confirmOpen, dismissConfirm, confirmDialog } from './ui.js';
+import * as V from './views.js';
+import { openApptForm } from './dialog-appt.js';
+import { openClientCard, openClientForm } from './dialog-clients.js';
+import { openServiceForm, openExpenseForm } from './dialog-catalog.js';
+
+const VIEWS = ['schedule', 'clients', 'finance', 'services', 'settings'];
+
+let lastRenderedView = null;
+let deferredPrompt = null;
+
+// ---------- отрисовка ----------
+
+function renderChrome() {
+  const view = ctx.state.view;
+  document.querySelectorAll('.nav__item, .tab').forEach((el) => {
+    const on = el.dataset.nav === view;
+    el.classList.toggle('is-active', on);
+    if (on) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+
+  const name = (ctx.db.settings.masterName || '').trim() || 'Мастер';
+  const spec = (ctx.db.settings.specialty || '').trim() || 'мастер';
+  const today = S.todayISO();
+  const list = S.apptsOn(ctx.db, today).filter((a) => a.status !== 'canceled');
+  const doneSum = list.filter((a) => a.status === 'done').reduce((s, a) => s + (Number(a.price) || 0), 0);
+
+  const sideCard = document.getElementById('side-card');
+  if (sideCard) {
+    const summary = list.length
+      ? `${S.pluralize(list.length, 'запись', 'записи', 'записей')}${doneSum > 0 ? ` · выполнено на ${S.money(doneSum)}` : ''}`
+      : 'Записей нет';
+    sideCard.innerHTML = `<div class="master-card">
+      <div class="master-card__top">
+        <span class="avatar" style="background:${V.avatarColor(name)}" aria-hidden="true">${esc(V.initials(name))}</span>
+        <div style="min-width:0">
+          <div class="master-card__name">${esc(name)}</div>
+          <div class="master-card__spec">${esc(spec)}</div>
+        </div>
+      </div>
+      <div class="master-card__today">
+        <span>Сегодня, ${esc(S.fmtDateLong(today))}</span>
+        <b>${esc(summary)}</b>
+      </div>
+    </div>`;
+  }
+
+  const topAvatar = document.getElementById('top-avatar');
+  if (topAvatar) {
+    topAvatar.textContent = V.initials(name);
+    topAvatar.style.background = V.avatarColor(name);
+  }
+  document.title = `${viewTitle(view)} · Смена`;
+}
+
+function viewTitle(view) {
+  return { schedule: 'Расписание', clients: 'Клиенты', finance: 'Финансы', services: 'Услуги', settings: 'Настройки' }[view] || 'Смена';
+}
+
+function render() {
+  renderChrome();
+  const viewEl = document.getElementById('view');
+  const renderers = {
+    schedule: () => V.viewSchedule(ctx.db, ctx.state),
+    clients: () => V.viewClients(ctx.db, ctx.state),
+    finance: () => V.viewFinance(ctx.db, ctx.state),
+    services: () => V.viewServices(ctx.db),
+    settings: () => V.viewSettings(ctx.db, ctx.state),
+  };
+  viewEl.innerHTML = (renderers[ctx.state.view] || renderers.schedule)();
+  if (lastRenderedView !== ctx.state.view) {
+    viewEl.classList.remove('view-anim');
+    void viewEl.offsetWidth;
+    viewEl.classList.add('view-anim');
+    lastRenderedView = ctx.state.view;
+  }
+}
+
+function go(view) {
+  if (!VIEWS.includes(view)) return;
+  const changed = ctx.state.view !== view;
+  ctx.state.view = view;
+  render();
+  if (changed) window.scrollTo(0, 0);
+}
+
+// ---------- действия на экранах ----------
+
+function completeAppt(id) {
+  const a = ctx.db.appointments.find((x) => x.id === id);
+  if (!a || a.status !== 'planned') return;
+  a.status = 'done';
+  S.forgetNotified(a.id);
+  ctx.save();
+  render();
+  toast(`Запись выполнена · ${S.money(a.price)} в доходе`);
+}
+
+function shiftPeriod(anchor, period, dir) {
+  if (period === 'week') return S.addDays(anchor, 7 * dir);
+  if (period === 'year') {
+    const y = S.fromISO(anchor).getFullYear() + dir;
+    return `${y}-07-01`;
+  }
+  const d = S.fromISO(anchor);
+  return S.iso(new Date(d.getFullYear(), d.getMonth() + dir, 1));
+}
+
+async function exportBackup() {
+  const json = JSON.stringify(ctx.db, null, 2);
+  const filename = `smena-backup-${S.todayISO()}.json`;
+  // На iPhone в установленном приложении удобнее «Поделиться» → «Сохранить в Файлы»
+  if (S.isIOS() && navigator.canShare) {
+    try {
+      const file = new File([json], filename, { type: 'application/json' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Резервная копия «Смены»' });
+        toast('Копия сохранена');
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast('Копия сохранена в загрузки');
+}
+
+async function handleImportFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const raw = JSON.parse(await file.text());
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.appointments) || !Array.isArray(raw.clients) || !Array.isArray(raw.services)) {
+      throw new Error('bad-format');
+    }
+    ctx.db = S.normalizeDb(raw);
+    S.saveDb(ctx.db);
+    resetViewState();
+    render();
+    toast('Данные загружены из копии');
+  } catch (err) {
+    toast('Не удалось прочитать файл — нужен JSON-файл резервной копии «Смены»', { duration: 4500 });
+  } finally {
+    input.value = '';
+  }
+}
+
+function resetViewState() {
+  ctx.state.scheduleDate = S.todayISO();
+  ctx.state.finAnchor = S.todayISO();
+  ctx.state.clientQuery = '';
+  lastRenderedView = null;
+}
+
+async function loadDemo() {
+  const ok = await confirmDialog({
+    title: 'Загрузить демо-данные?',
+    text: 'Текущие записи, клиенты, услуги и финансы будут заменены примером.',
+    confirmLabel: 'Загрузить демо',
+    danger: true,
+  });
+  if (!ok) return;
+  ctx.db = S.seedDemo();
+  S.saveDb(ctx.db);
+  try { localStorage.removeItem(S.NOTIFIED_KEY); } catch (e) { /* ignore */ }
+  resetViewState();
+  render();
+  toast('Демо-данные загружены');
+}
+
+async function clearAll() {
+  const ok = await confirmDialog({
+    title: 'Очистить все данные?',
+    text: 'Клиенты, записи, услуги и расходы будут удалены с этого устройства. Отменить действие не получится.',
+    confirmLabel: 'Очистить всё',
+    danger: true,
+  });
+  if (!ok) return;
+  ctx.db = S.emptyDb(ctx.db.settings);
+  S.saveDb(ctx.db);
+  try { localStorage.removeItem(S.NOTIFIED_KEY); } catch (e) { /* ignore */ }
+  resetViewState();
+  render();
+  toast('Все данные удалены');
+}
+
+function systemNotify(title, body) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const opts = { body, icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'smena-appt' };
+  try {
+    // На iPhone уведомления показывает только сервис-воркер (new Notification там не работает)
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg.showNotification(title, opts))
+        .catch(() => { try { new Notification(title, opts); } catch (e) { /* ignore */ } });
+    } else {
+      new Notification(title, opts);
+    }
+  } catch (e) { /* ignore */ }
+}
+
+async function askNotify() {
+  if (!('Notification' in window)) {
+    toast('Браузер не поддерживает уведомления');
+    return;
+  }
+  let perm;
+  try {
+    perm = await Notification.requestPermission();
+  } catch (e) {
+    perm = Notification.permission;
+  }
+  if (perm === 'granted') {
+    toast('Уведомления включены');
+    systemNotify('Смена', 'Уведомления о ближайших записях включены');
+  } else if (perm === 'denied') {
+    toast('Уведомления запрещены в настройках браузера');
+  } else {
+    toast('Разрешение не выдано');
+  }
+  render();
+}
+
+async function installApp() {
+  if (!deferredPrompt) {
+    toast('Установка недоступна в этом браузере');
+    return;
+  }
+  const prompt = deferredPrompt;
+  deferredPrompt = null;
+  ctx.state.installAvailable = false;
+  try {
+    await prompt.prompt();
+    const choice = await prompt.userChoice;
+    if (choice && choice.outcome === 'accepted') toast('«Смена» установлена');
+  } catch (e) {
+    /* ignore */
+  }
+  render();
+}
+
+async function handleAction(action, data) {
+  switch (action) {
+    case 'open-appt': openApptForm({ id: data.id }); break;
+    case 'complete-appt': completeAppt(data.id); break;
+    case 'new-appt': openApptForm({ date: ctx.state.scheduleDate }); break;
+    case 'shift-week':
+      ctx.state.scheduleDate = S.addDays(ctx.state.scheduleDate, Number(data.dir) * 7);
+      render();
+      break;
+    case 'pick-date':
+      ctx.state.scheduleDate = data.date;
+      render();
+      break;
+    case 'go-today':
+      ctx.state.scheduleDate = S.todayISO();
+      render();
+      break;
+    case 'new-client': openClientForm({}); break;
+    case 'open-client': openClientCard(data.id); break;
+    case 'new-service': openServiceForm({}); break;
+    case 'edit-service': openServiceForm({ id: data.id }); break;
+    case 'fin-period':
+      ctx.state.finPeriod = data.period;
+      render();
+      break;
+    case 'fin-shift':
+      ctx.state.finAnchor = shiftPeriod(ctx.state.finAnchor, ctx.state.finPeriod, Number(data.dir));
+      render();
+      break;
+    case 'fin-now':
+      ctx.state.finAnchor = S.todayISO();
+      render();
+      break;
+    case 'new-expense': openExpenseForm({ date: S.todayISO() }); break;
+    case 'edit-expense': openExpenseForm({ id: data.id }); break;
+    case 'export': exportBackup(); break;
+    case 'import-trigger': document.getElementById('import-file')?.click(); break;
+    case 'load-demo': loadDemo(); break;
+    case 'clear-all': clearAll(); break;
+    case 'reset-sms-template':
+      ctx.db.settings.smsTemplate = S.DEFAULT_SMS_TEMPLATE;
+      ctx.save();
+      render();
+      toast('Шаблон напоминания сброшен');
+      break;
+    case 'ask-notify': askNotify(); break;
+    case 'install': installApp(); break;
+    default: break;
+  }
+}
+
+// ---------- напоминания и линия «сейчас» ----------
+
+function checkReminders() {
+  const now = Date.now();
+  const lead = (Number(ctx.db.settings.reminderMin) || 60) * 60000;
+  const notified = S.loadNotified();
+  let changed = false;
+
+  for (const a of ctx.db.appointments) {
+    if (a.status !== 'planned') continue;
+    const t = S.apptDateTime(a).getTime();
+    if (t >= now && t - now <= lead && !notified[a.id]) {
+      notified[a.id] = new Date().toISOString();
+      changed = true;
+      const mins = Math.max(1, Math.round((t - now) / 60000));
+      toast(`Через ${mins} ${S.plural(mins, 'минуту', 'минуты', 'минут')} — ${a.clientName}: ${S.serviceNames(a)}`, { duration: 6500 });
+      systemNotify('Скоро запись', `${a.start} · ${a.clientName} — ${S.serviceNames(a)}`);
+    }
+  }
+
+  const cutoff = now - 3 * 24 * 3600 * 1000;
+  for (const [id, ts] of Object.entries(notified)) {
+    if (new Date(ts).getTime() < cutoff) {
+      delete notified[id];
+      changed = true;
+    }
+  }
+  if (changed) S.saveNotified(notified);
+}
+
+function updateNowLine() {
+  if (ctx.state.view !== 'schedule' || ctx.state.scheduleDate !== S.todayISO()) return;
+  const canvas = document.getElementById('timeline-canvas');
+  if (!canvas) return;
+  const startH = Number(canvas.dataset.startHour);
+  const endH = Number(canvas.dataset.endHour);
+  const H = Number(canvas.dataset.hourH) || 86;
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  let line = document.getElementById('now-line');
+  if (nowMin < startH * 60 || nowMin > endH * 60) {
+    if (line) line.style.display = 'none';
+    return;
+  }
+  if (!line) {
+    line = document.createElement('div');
+    line.id = 'now-line';
+    line.className = 'nowline';
+    line.innerHTML = '<span class="nowline__label">сейчас</span>';
+    canvas.appendChild(line);
+  }
+  line.style.display = '';
+  line.style.top = `${(((nowMin - startH * 60) / 60) * H).toFixed(1)}px`;
+}
+
+// ---------- события ----------
+
+function bindEvents() {
+  const viewEl = document.getElementById('view');
+  const modalRoot = document.getElementById('modal-root');
+
+  document.addEventListener('click', (e) => {
+    const nav = e.target.closest('[data-nav]');
+    if (nav) {
+      e.preventDefault();
+      go(nav.dataset.nav);
+    }
+  });
+
+  viewEl.addEventListener('click', (e) => {
+    const slot = e.target.closest('.slot');
+    if (slot && viewEl.contains(slot)) {
+      const rect = slot.getBoundingClientRect();
+      const hour = Number(slot.dataset.hour);
+      let mins = 0;
+      if (e.detail !== 0 && rect.height > 0) {
+        const y = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));
+        mins = Math.floor(((y / rect.height) * 60) / 15) * 15;
+      }
+      if (hour >= 23 && mins > 45) mins = 45;
+      openApptForm({ date: ctx.state.scheduleDate, time: `${pad2(hour)}:${pad2(mins)}` });
+      return;
+    }
+    const el = e.target.closest('[data-action]');
+    if (!el || !viewEl.contains(el)) return;
+    Promise.resolve(handleAction(el.dataset.action, el.dataset, el, e)).catch((err) => console.warn(err));
+  });
+
+  viewEl.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-action]')) {
+      e.preventDefault();
+      e.target.click();
+    }
+  });
+
+  viewEl.addEventListener('input', (e) => {
+    const target = e.target;
+    if (!target) return;
+    if (target.id === 'client-search') {
+      ctx.state.clientQuery = target.value;
+      const list = document.getElementById('clients-list');
+      if (list) list.innerHTML = V.clientsListHtml(ctx.db, ctx.state);
+    } else if (target.id === 'set-sms-template') {
+      // шаблон сохраняем сразу, без перерисовки — чтобы не сбивать курсор
+      ctx.db.settings.smsTemplate = target.value.slice(0, 400);
+      ctx.save();
+      updateSmsPreview(target.value);
+    }
+  });
+
+  viewEl.addEventListener('change', (e) => {
+    const target = e.target;
+    if (!target) return;
+    if (target.id === 'import-file') {
+      handleImportFile(target);
+      return;
+    }
+    if (target.id === 'set-sms-template') {
+      let val = target.value.trim();
+      if (!val) val = S.DEFAULT_SMS_TEMPLATE;
+      val = val.slice(0, 400);
+      target.value = val;
+      ctx.db.settings.smsTemplate = val;
+      ctx.save();
+      updateSmsPreview(val);
+      return;
+    }
+    const field = target.closest('[data-setting]');
+    if (!field) return;
+    applySetting(field.dataset.setting, field.value);
+  });
+
+  modalRoot.addEventListener('click', (e) => {
+    if (e.target === modalRoot) return;
+    if (e.target.matches('[data-modal-backdrop]')) {
+      closeSheet();
+      return;
+    }
+    if (e.target.closest('[data-close-modal]')) closeSheet();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (confirmOpen()) {
+      dismissConfirm();
+      return;
+    }
+    if (sheetOpen()) closeSheet();
+  });
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    ctx.state.installAvailable = true;
+    if (ctx.state.view === 'settings') render();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    ctx.state.installAvailable = false;
+    if (ctx.state.view === 'settings') render();
+    toast('«Смена» установлена');
+  });
+}
+
+function updateSmsPreview(template) {
+  const preview = document.getElementById('sms-preview');
+  const counter = document.getElementById('sms-counter');
+  if (!preview || !counter) return;
+  const text = V.smsSampleText({ ...ctx.db.settings, smsTemplate: template });
+  preview.textContent = text;
+  counter.textContent = S.smsCounterText(text);
+}
+
+function applySetting(key, value) {
+  const s = ctx.db.settings;
+  if (key === 'workStart' || key === 'workEnd') {
+    let v = Math.round(Number(value));
+    if (!Number.isFinite(v)) v = key === 'workStart' ? 9 : 21;
+    if (key === 'workStart') {
+      if (v >= s.workEnd) v = Math.max(6, s.workEnd - 1);
+      s.workStart = Math.min(22, Math.max(6, v));
+    } else {
+      if (v <= s.workStart) v = Math.min(23, s.workStart + 1);
+      s.workEnd = Math.min(23, Math.max(s.workStart + 1, v));
+    }
+  } else if (key === 'reminderMin') {
+    const v = Number(value);
+    s.reminderMin = [15, 30, 60, 120].includes(v) ? v : 60;
+  } else if (key === 'masterName') {
+    s.masterName = String(value).trim().slice(0, 60) || 'Мастер';
+  } else if (key === 'specialty') {
+    s.specialty = String(value).trim().slice(0, 60) || 'мастер';
+  } else {
+    return;
+  }
+  ctx.save();
+  render();
+  toast('Сохранено', { duration: 1600 });
+}
+
+// ---------- запуск ----------
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+  navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service worker не зарегистрирован:', err));
+}
+
+function init() {
+  ctx.db = S.loadDb();
+  ctx.state.scheduleDate = S.todayISO();
+  ctx.state.finAnchor = S.todayISO();
+  ctx.save = () => S.saveDb(ctx.db);
+  ctx.render = render;
+  ctx.toast = toast;
+
+  bindEvents();
+  render();
+  updateNowLine();
+
+  setTimeout(checkReminders, 900);
+  setInterval(() => {
+    checkReminders();
+    updateNowLine();
+  }, 20000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      checkReminders();
+      updateNowLine();
+    }
+  });
+
+  registerServiceWorker();
+}
+
+init();
