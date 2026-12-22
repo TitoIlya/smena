@@ -152,8 +152,22 @@ function reminderShape(list) {
     .sort((x, y) => x.dueAt - y.dueAt || (x.key < y.key ? -1 : 1));
 }
 
+function withTimeout(promise, ms, message) {
+  let timer = 0;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(message);
+      err.userMessage = message;
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function ghFetch(push, method, path, body) {
   let res;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) { /* ignore */ } }, 25000) : 0;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
@@ -164,9 +178,12 @@ async function ghFetch(push, method, path, body) {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal: ctrl ? ctrl.signal : undefined,
     });
   } catch (e) {
     throw new Error('Нет связи с GitHub. Проверьте интернет и попробуйте ещё раз.');
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   return res;
 }
@@ -249,11 +266,16 @@ async function doSync(db, { force = false } = {}) {
   const needRefresh = !!(remote && remote.data && remote.data.revokedAt);
   let subscription;
   try {
-    subscription = await ensureSubscription(needRefresh);
+    // FCM иногда отвечает десятки секунд — ограничиваем ожидание понятной ошибкой.
+    subscription = await withTimeout(
+      ensureSubscription(needRefresh),
+      45000,
+      'Браузер слишком долго создаёт push-подписку (медленный интернет или сервис push). Подождите немного и нажмите «Обновить сейчас».'
+    );
   } catch (e) {
-    const error = e && e.name === 'NotAllowedError'
-      ? 'Браузер не разрешил push-подписку. Проверьте разрешение на уведомления для «Смены».'
-      : 'Не удалось создать push-подписку в браузере.';
+    let error = 'Не удалось создать push-подписку в браузере.';
+    if (e && e.name === 'NotAllowedError') error = 'Браузер не разрешил push-подписку. Проверьте разрешение на уведомления для «Смены».';
+    else if (e && e.userMessage) error = e.userMessage;
     savePushSettings({ lastError: error, lastSyncAt: Date.now() });
     emitStatus();
     return { ok: false, error };
@@ -358,7 +380,7 @@ export async function disablePush() {
     } catch (e) { /* удаление файла — по возможности */ }
   }
   try {
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await withTimeout(navigator.serviceWorker.ready, 8000, 'sw timeout');
     const sub = await reg.pushManager.getSubscription();
     if (sub) await sub.unsubscribe();
   } catch (e) { /* ignore */ }

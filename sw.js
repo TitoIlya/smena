@@ -1,6 +1,6 @@
 // Смена — сервис-воркер: офлайн-кэш оболочки (cache-first)
 
-const CACHE = 'smena-v4';
+const CACHE = 'smena-v5';
 
 const FONTS = [
   'onest-400-cyrillic.woff2', 'onest-400-latin.woff2',

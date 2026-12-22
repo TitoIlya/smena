@@ -673,7 +673,7 @@ export function pushStatusView(push) {
     return { tone: 'off', text: 'Не подключено. Вставьте токен GitHub и нажмите «Подключить».' };
   }
   if (push.lastError) return { tone: 'err', text: `Ошибка: ${push.lastError}` };
-  if (!push.lastOkAt) return { tone: 'wait', text: 'Подключено, сохраняем расписание…' };
+  if (!push.lastOkAt) return { tone: 'wait', text: 'Подключаем… создаём push-подписку и сохраняем расписание (иногда это занимает до минуты).' };
   const queue = push.lastCount
     ? `напоминаний в очереди: ${push.lastCount}`
     : 'сейчас нечего отправлять';

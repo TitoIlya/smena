@@ -284,11 +284,14 @@ async function connectPush() {
   }
   if (input) input.value = token;
   P.savePushSettings({ enabled: true, token, lastError: '' });
+  render();
   const res = await P.syncPushNow(ctx.db, { force: true });
   if (res && res.ok) {
     toast(res.count
       ? `Push подключён: напоминаний в очереди — ${res.count}`
       : 'Push подключён. Сейчас нет записей, о которых напоминать', { duration: 5000 });
+  } else if (res && res.queued) {
+    toast('Синхронизация уже идёт — подождите немного', { duration: 5000 });
   } else {
     toast((res && res.error) || 'Не удалось подключить push-уведомления', { duration: 6500 });
   }
@@ -303,6 +306,8 @@ async function syncPushManual() {
       : 'Расписание обновлено: сейчас нечего отправлять', { duration: 4000 });
   } else if (res && res.skipped) {
     toast('Сначала подключите push-уведомления', { duration: 4000 });
+  } else if (res && res.queued) {
+    toast('Синхронизация уже идёт — подождите немного', { duration: 4000 });
   } else {
     toast((res && res.error) || 'Не удалось обновить push-уведомления', { duration: 6000 });
   }
