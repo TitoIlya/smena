@@ -1,0 +1,14 @@
+name: cron-probe
+
+# Временный диагностический workflow: проверяет, срабатывает ли schedule на GitHub.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe
+        run: echo "cron probe $(date -u +%FT%TZ)"
