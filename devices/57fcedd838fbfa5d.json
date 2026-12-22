@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "deviceId": "57fcedd838fbfa5d",
+  "updatedAt": 1797915150701,
+  "subscription": {
+    "endpoint": "https://fcm.googleapis.com/fcm/send/dHKD4a6SQ4Y:APA91bHCXeeUZT9oSHcf4v0B3Mw9yDxtV-VrMdFJ6n66bQJ7LVIVSY8DMRSJ6gSpgFSrCiYZSnEldPAgJVOICLnGlKkCUsD5l_Pn2m4mCDT6ExaMw3Z0Xh3s36jvBACGVLOd5N6j-FfI",
+    "expirationTime": null,
+    "keys": {
+      "p256dh": "BGKiTNOhizXB_rhBCPduiSnLOvLzJ6es9BTA9pUvITmvkkF758mMm7B7fTuVSeMhonIUYiTcL_8PylmCRkiNWqI",
+      "auth": "vZQTnJzqNhIvYCt1Luv1-A"
+    }
+  },
+  "reminders": [
+    {
+      "key": "a_push_live_qgl36y:1797915180000:1797916080000:15",
+      "apptId": "a_push_live_qgl36y",
+      "dueAt": 1797915180000,
+      "expiresAt": 1797916080000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    },
+    {
+      "key": "a_mxy88kg5_o6woku:1798091100000:1798092000000:15",
+      "apptId": "a_mxy88kg5_o6woku",
+      "dueAt": 1798091100000,
+      "expiresAt": 1798092000000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    },
+    {
+      "key": "a_mxy88kg5_2x85ul:1798103700000:1798104600000:15",
+      "apptId": "a_mxy88kg5_2x85ul",
+      "dueAt": 1798103700000,
+      "expiresAt": 1798104600000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    },
+    {
+      "key": "a_mxy88kg5_6lx42j:1798173900000:1798174800000:15",
+      "apptId": "a_mxy88kg5_6lx42j",
+      "dueAt": 1798173900000,
+      "expiresAt": 1798174800000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    },
+    {
+      "key": "a_mxy88kg5_195tx2:1798195500000:1798196400000:15",
+      "apptId": "a_mxy88kg5_195tx2",
+      "dueAt": 1798195500000,
+      "expiresAt": 1798196400000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    },
+    {
+      "key": "a_mxy88kg5_as59vk:1798353900000:1798354800000:15",
+      "apptId": "a_mxy88kg5_as59vk",
+      "dueAt": 1798353900000,
+      "expiresAt": 1798354800000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    },
+    {
+      "key": "a_mxy88kg5_s9keus:1798523100000:1798524000000:15",
+      "apptId": "a_mxy88kg5_s9keus",
+      "dueAt": 1798523100000,
+      "expiresAt": 1798524000000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    },
+    {
+      "key": "a_mxy88kg5_1qs8wd:1798605900000:1798606800000:15",
+      "apptId": "a_mxy88kg5_1qs8wd",
+      "dueAt": 1798605900000,
+      "expiresAt": 1798606800000,
+      "title": "Пора напомнить клиенту",
+      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
+    }
+  ]
+}
