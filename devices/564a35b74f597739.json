@@ -1,7 +1,7 @@
 {
   "version": 1,
   "deviceId": "564a35b74f597739",
-  "updatedAt": 1797915330630,
+  "updatedAt": 1797915518668,
   "subscription": {
     "endpoint": "https://fcm.googleapis.com/fcm/send/eM0jMs5KvuY:APA91bGpSho_-ssVOM_XzgmsPlklb2ha_WVk3_srlO-FWGVYsIBTBrRFeFVPk6GuzZ9ez1TUB0Z5WTa6e9yCMiA-kE7A7mYrQmCccaf2eJF_JWZGrdml6bKb8gf2ZFV5F8L1agC9hzSD",
     "expirationTime": null,
@@ -11,14 +11,6 @@
     }
   },
   "reminders": [
-    {
-      "key": "a_push_live_ky9ky3:1797915480000:1797916380000:15",
-      "apptId": "a_push_live_ky9ky3",
-      "dueAt": 1797915480000,
-      "expiresAt": 1797916380000,
-      "title": "Пора напомнить клиенту",
-      "body": "Нажмите, чтобы открыть запись и отправить SMS клиенту."
-    },
     {
       "key": "a_mxy8cf87_pioorp:1798091100000:1798092000000:15",
       "apptId": "a_mxy8cf87_pioorp",
