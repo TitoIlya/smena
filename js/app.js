@@ -390,6 +390,12 @@ async function handleAction(action, data) {
       render();
       toast('Шаблон напоминания сброшен');
       break;
+    case 'reset-confirm-template':
+      ctx.db.settings.confirmTemplate = S.DEFAULT_CONFIRM_TEMPLATE;
+      ctx.save();
+      render();
+      toast('Шаблон подтверждения сброшен');
+      break;
     case 'ask-notify': askNotify(); break;
     case 'push-connect': connectPush(); break;
     case 'push-sync': syncPushManual(); break;
@@ -605,6 +611,10 @@ function bindEvents() {
       ctx.db.settings.smsTemplate = target.value.slice(0, 400);
       ctx.save();
       updateSmsPreview(target.value);
+    } else if (target.id === 'set-confirm-template') {
+      ctx.db.settings.confirmTemplate = target.value.slice(0, 400);
+      ctx.save();
+      updateConfirmPreview(target.value);
     }
   });
 
@@ -623,6 +633,16 @@ function bindEvents() {
       ctx.db.settings.smsTemplate = val;
       ctx.save();
       updateSmsPreview(val);
+      return;
+    }
+    if (target.id === 'set-confirm-template') {
+      let val = target.value.trim();
+      if (!val) val = S.DEFAULT_CONFIRM_TEMPLATE;
+      val = val.slice(0, 400);
+      target.value = val;
+      ctx.db.settings.confirmTemplate = val;
+      ctx.save();
+      updateConfirmPreview(val);
       return;
     }
     const field = target.closest('[data-setting]');
@@ -707,6 +727,15 @@ function updateSmsPreview(template) {
   const counter = document.getElementById('sms-counter');
   if (!preview || !counter) return;
   const text = V.smsSampleText({ ...ctx.db.settings, smsTemplate: template });
+  preview.textContent = text;
+  counter.textContent = S.smsCounterText(text);
+}
+
+function updateConfirmPreview(template) {
+  const preview = document.getElementById('confirm-preview');
+  const counter = document.getElementById('confirm-counter');
+  if (!preview || !counter) return;
+  const text = V.confirmSampleText({ ...ctx.db.settings, confirmTemplate: template });
   preview.textContent = text;
   counter.textContent = S.smsCounterText(text);
 }

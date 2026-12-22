@@ -232,6 +232,21 @@ body.modal-open { overflow: hidden; }
 .remind-box__actions .btn { height: 38px; padding: 0 13px; font-size: 12.5px; }
 .remind-box__actions [data-remind-reset] { margin-left: auto; padding: 0 10px; }
 
+/* ---------- лист «Клиент записан» (подтверждение сразу после записи) ---------- */
+
+.confirm-sheet { padding-top: 0; }
+.confirm-sheet__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+.confirm-sheet__who { font-size: 15px; font-weight: 650; color: var(--ink); line-height: 1.3; }
+.confirm-sheet__when { font-size: 13px; font-weight: 500; color: var(--muted); line-height: 1.4; }
+.confirm-sheet__hint { margin: 0 0 4px; }
+.confirm-sheet .remind-box { margin-top: 0; }
+
 /* ---------- предупреждения и ошибки ---------- */
 
 .conflict {
@@ -727,6 +742,7 @@ body.modal-open { overflow: hidden; }
   .remind-box { padding: 12px 12px 12px; }
   .remind-box__actions .btn { flex: 1 1 auto; }
   .remind-box__actions [data-remind-copy] { flex: 1 1 auto; }
+  .remind-box__actions [data-confirm-copy] { flex: 1 1 auto; }
   .remind-box__actions [data-remind-reset] { flex-basis: 100%; margin-left: 0; justify-content: flex-start; height: 34px; }
   .sms-foot .btn { flex: 1 1 auto; }
 }

@@ -21,6 +21,188 @@ export function defaultNewTime(date) {
   return S.fmtTime(m);
 }
 
+// ---------- ссылки на SMS / WhatsApp и копирование текста ----------
+
+function smsHref(phone, text) {
+  // iOS понимает body только после «&», Android — после «?»
+  const sep = S.isIOS() ? '&' : '?';
+  return `sms:${S.phoneLink(phone)}${sep}body=${encodeURIComponent(text)}`;
+}
+
+function whatsAppHref(phone, text) {
+  return `https://wa.me/${S.phoneDigits(phone)}?text=${encodeURIComponent(text)}`;
+}
+
+function openLink(href, newTab) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.style.display = 'none';
+  if (newTab) {
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+  }
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) { /* ниже — запасной способ */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.contentEditable = 'true';
+    ta.readOnly = false;
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Лист «Клиент записан»: сразу после сохранения новой записи предлагает отправить подтверждение */
+export function openConfirmSheet(appt) {
+  const db = ctx.db;
+  const client = db.clients.find((c) => c.id === appt.clientId) || null;
+  const phoneInit = client ? client.phone || '' : '';
+  const servicesText = S.serviceNames(appt);
+  const html = `
+    <div class="sheet sheet--confirm" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet__grab" aria-hidden="true"></div>
+      <header class="sheet__head">
+        <h2 class="sheet__title display" id="sheet-title">Клиент записан</h2>
+        <button type="button" class="icon-btn" data-close-modal aria-label="Закрыть">${icon('x', 20)}</button>
+      </header>
+      <div class="form confirm-sheet">
+        <p class="confirm-sheet__summary">
+          <span class="confirm-sheet__who">${esc(appt.clientName)}</span>
+          <span class="confirm-sheet__when">${esc(S.fmtDateLong(appt.date))}, ${esc(appt.start)}${servicesText ? ` · ${esc(servicesText)}` : ''}</span>
+        </p>
+        <section class="remind-box" aria-label="Подтверждение записи">
+          <div class="remind-box__head">
+            <span class="remind-box__title">${icon('message', 16)} Подтверждение клиенту</span>
+            <span class="remind-box__status" data-confirm-status></span>
+          </div>
+          <div class="field remind-box__field">
+            <label class="field__label" for="confirm-phone">Телефон для SMS и WhatsApp</label>
+            <input id="confirm-phone" class="input" type="tel" maxlength="30" inputmode="tel" autocomplete="off" placeholder="+7 916 214-58-30" value="${esc(phoneInit)}">
+          </div>
+          <div class="remind-box__preview">
+            <span class="remind-box__label">Текст сообщения</span>
+            <p class="remind-box__text" data-confirm-text></p>
+            <span class="remind-box__meta" data-confirm-meta></span>
+          </div>
+          <p class="remind-box__error" data-confirm-error hidden></p>
+          <div class="remind-box__actions">
+            <button type="button" class="btn btn-primary btn-sm" data-confirm-send="sms">${icon('message', 15)} Отправить SMS</button>
+            <button type="button" class="btn btn-quiet btn-sm" data-confirm-send="whatsapp">WhatsApp</button>
+            <button type="button" class="btn btn-quiet btn-sm" data-confirm-copy>${icon('copy', 15)} Копировать</button>
+          </div>
+        </section>
+        <p class="field__hint confirm-sheet__hint">«Отправить SMS» откроет приложение «Сообщения» с готовым номером и текстом — останется нажать «Отправить». После отправки вернитесь сюда и нажмите «Готово».</p>
+        <footer class="sheet__foot">
+          <button type="button" class="btn btn-quiet btn-grow" data-confirm-done>Готово</button>
+        </footer>
+      </div>
+    </div>`;
+
+  openSheet(html);
+  const root = document.getElementById('modal-root');
+  const phoneInput = root.querySelector('#confirm-phone');
+  const statusEl = root.querySelector('[data-confirm-status]');
+  const textEl = root.querySelector('[data-confirm-text]');
+  const metaEl = root.querySelector('[data-confirm-meta]');
+  const errorEl = root.querySelector('[data-confirm-error]');
+  const sendBtn = root.querySelector('[data-confirm-send="sms"]');
+
+  function refreshConfirm() {
+    const text = S.buildConfirmText(appt, db.settings);
+    textEl.textContent = text;
+    metaEl.textContent = S.smsCounterText(text);
+    if (appt.confirmedAt && appt.confirmedVia) {
+      const via = appt.confirmedVia === 'whatsapp' ? 'WhatsApp' : 'SMS';
+      statusEl.textContent = `Отправлено ${S.fmtDateTime(appt.confirmedAt)} · ${via}`;
+      statusEl.classList.add('is-sent');
+    } else {
+      statusEl.textContent = 'Ещё не отправляли';
+      statusEl.classList.remove('is-sent');
+    }
+  }
+
+  function confirmPhoneValue() {
+    const raw = phoneInput.value.trim();
+    if (!raw) {
+      errorEl.textContent = 'Укажите телефон клиента — без него подтверждение не отправить.';
+      errorEl.hidden = false;
+      phoneInput.focus();
+      return null;
+    }
+    if (!S.isValidPhone(raw)) {
+      errorEl.textContent = 'Проверьте телефон: нужно 10–15 цифр.';
+      errorEl.hidden = false;
+      phoneInput.focus();
+      return null;
+    }
+    const norm = S.normalizePhone(raw);
+    phoneInput.value = norm;
+    if (client && client.phone !== norm) {
+      client.phone = norm;
+      ctx.save();
+    }
+    return norm;
+  }
+
+  phoneInput.addEventListener('input', () => {
+    errorEl.hidden = true;
+    errorEl.textContent = '';
+  });
+
+  root.querySelector('.sheet--confirm').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-confirm-done]')) {
+      closeSheet();
+      return;
+    }
+    const btn = e.target.closest('[data-confirm-send]');
+    const copyBtn = e.target.closest('[data-confirm-copy]');
+    if (!btn && !copyBtn) return;
+    const text = S.buildConfirmText(appt, db.settings);
+    if (copyBtn) {
+      const ok = await copyText(text);
+      toast(ok ? 'Текст подтверждения скопирован' : 'Не удалось скопировать — выделите текст вручную', { duration: ok ? 2200 : 4200 });
+      return;
+    }
+    const phone = confirmPhoneValue();
+    if (!phone) return;
+    const channel = btn.dataset.confirmSend === 'whatsapp' ? 'whatsapp' : 'sms';
+    if (channel === 'whatsapp') openLink(whatsAppHref(phone, text), true);
+    else openLink(smsHref(phone, text), false);
+    appt.confirmedAt = new Date().toISOString();
+    appt.confirmedVia = channel;
+    ctx.save();
+    refreshConfirm();
+    toast(channel === 'whatsapp' ? 'WhatsApp открыт — отправьте сообщение' : 'SMS открыто — отправьте сообщение', { duration: 3200 });
+  });
+
+  refreshConfirm();
+  if (window.innerWidth > 640 && sendBtn) {
+    setTimeout(() => sendBtn.focus({ preventScroll: true }), 80);
+  }
+}
+
 export function openApptForm(opts = {}) {
   const db = ctx.db;
   const clients = db.clients;
@@ -301,57 +483,6 @@ export function openApptForm(opts = {}) {
     ctx.render();
   }
 
-  function smsHref(phone, text) {
-    // iOS понимает body только после «&», Android — после «?»
-    const sep = S.isIOS() ? '&' : '?';
-    return `sms:${S.phoneLink(phone)}${sep}body=${encodeURIComponent(text)}`;
-  }
-
-  function whatsAppHref(phone, text) {
-    return `https://wa.me/${S.phoneDigits(phone)}?text=${encodeURIComponent(text)}`;
-  }
-
-  function openLink(href, newTab) {
-    const a = document.createElement('a');
-    a.href = href;
-    a.style.display = 'none';
-    if (newTab) {
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-    }
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
-
-  async function copyText(text) {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch (e) { /* ниже — запасной способ */ }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.contentEditable = 'true';
-      ta.readOnly = false;
-      ta.style.position = 'fixed';
-      ta.style.top = '0';
-      ta.style.left = '0';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      ta.setSelectionRange(0, text.length);
-      const ok = document.execCommand('copy');
-      ta.remove();
-      return ok;
-    } catch (e) {
-      return false;
-    }
-  }
-
   if (remindBox) {
     remindPhone.addEventListener('input', () => {
       remindError.hidden = true;
@@ -522,6 +653,7 @@ export function openApptForm(opts = {}) {
       note: noteInput.value.trim(),
     };
 
+    let createdAppt = null;
     if (existing) {
       const timeChanged = existing.date !== d || existing.start !== t;
       const clientChanged = existing.clientId !== client.id;
@@ -530,12 +662,14 @@ export function openApptForm(opts = {}) {
       if (timeChanged || clientChanged) {
         delete existing.remindedAt;
         delete existing.remindedVia;
+        delete existing.confirmedAt;
+        delete existing.confirmedVia;
       }
       // изменилось время/клиент или запись снова активна — напоминание мастеру должно сработать заново
       if (timeChanged || clientChanged || becamePlanned) S.forgetNotified(existing.id);
     } else {
-      const created = { id: S.uid('a'), createdAt: new Date().toISOString(), ...payload };
-      db.appointments.push(created);
+      createdAppt = { id: S.uid('a'), createdAt: new Date().toISOString(), ...payload };
+      db.appointments.push(createdAppt);
     }
 
     ctx.save();
@@ -543,6 +677,11 @@ export function openApptForm(opts = {}) {
     closeSheet();
     ctx.render();
 
+    if (createdAppt && createdAppt.status === 'planned') {
+      // сразу предлагаем отправить клиенту подтверждение записи с датой и временем
+      openConfirmSheet(createdAppt);
+      return;
+    }
     if (status === 'done' && prevStatus !== 'done') {
       toast(`Запись выполнена · ${S.money(priceVal)} в доходе`);
     } else if (!existing) {

@@ -694,10 +694,20 @@ export function smsSampleText(settings) {
   }, settings || {});
 }
 
+export function confirmSampleText(settings) {
+  return S.buildConfirmText({
+    clientName: 'Анна Соколова',
+    date: S.addDays(S.todayISO(), 1),
+    start: '10:00',
+    items: [{ name: 'Шугаринг глубокое бикини' }],
+  }, settings || {});
+}
+
 export function viewSettings(db, state) {
   const s = db.settings;
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const smsSample = smsSampleText(s);
+  const confirmSample = confirmSampleText(s);
 
   const hoursStart = Array.from({ length: 17 }, (_, i) => i + 6);
   const hoursEnd = Array.from({ length: 17 }, (_, i) => i + 7);
@@ -833,9 +843,9 @@ export function viewSettings(db, state) {
 
       <section class="card settings-card">
         <h2 class="card__title">Напоминание клиенту</h2>
-        <p class="card__sub">Шаблон SMS или сообщения в WhatsApp. Когда придёт время, нажмите на баннер или уведомление «Пора напомнить клиенту» — откроется запись с этим текстом. На телефоне «Отправить SMS» откроет приложение с уже заполненным сообщением.</p>
+        <p class="card__sub">Когда придёт время, нажмите на баннер или уведомление «Пора напомнить клиенту» — откроется запись с готовым напоминанием. Это отдельный текст, не подтверждение записи.</p>
         <div class="field">
-          <label class="field__label" for="set-sms-template">Шаблон сообщения</label>
+          <label class="field__label" for="set-sms-template">Шаблон напоминания</label>
           <textarea class="input" id="set-sms-template" rows="3" maxlength="400" spellcheck="false" placeholder="${esc(S.DEFAULT_SMS_TEMPLATE)}">${esc(S.smsTemplate(s))}</textarea>
           <p class="field__hint">Подставляются: <code>{имя}</code>, <code>{клиент}</code>, <code>{дата}</code>, <code>{время}</code>, <code>{услуги}</code>, <code>{мастер}</code>.</p>
         </div>
@@ -846,6 +856,24 @@ export function viewSettings(db, state) {
         <div class="sms-foot">
           <p class="field__hint">Кириллица занимает до 70 символов в одном SMS — длинный текст уйдёт несколькими частями.</p>
           <button type="button" class="btn btn-quiet btn-sm" data-action="reset-sms-template">${icon('refresh', 15)} Сбросить шаблон</button>
+        </div>
+      </section>
+
+      <section class="card settings-card">
+        <h2 class="card__title">Подтверждение записи</h2>
+        <p class="card__sub">Этот текст открывается сразу после сохранения новой записи: нажмите «Отправить SMS» — откроется приложение «Сообщения» с готовым номером и датой, останется нажать «Отправить».</p>
+        <div class="field">
+          <label class="field__label" for="set-confirm-template">Шаблон подтверждения</label>
+          <textarea class="input" id="set-confirm-template" rows="3" maxlength="400" spellcheck="false" placeholder="${esc(S.DEFAULT_CONFIRM_TEMPLATE)}">${esc(S.confirmTemplate(s))}</textarea>
+          <p class="field__hint">Подставляются: <code>{имя}</code>, <code>{клиент}</code>, <code>{дата}</code>, <code>{время}</code>, <code>{услуги}</code>, <code>{мастер}</code>.</p>
+        </div>
+        <div class="sms-preview">
+          <div class="sms-preview__head"><span>Пример сообщения</span><span id="confirm-counter">${esc(S.smsCounterText(confirmSample))}</span></div>
+          <p class="sms-preview__text" id="confirm-preview">${esc(confirmSample)}</p>
+        </div>
+        <div class="sms-foot">
+          <p class="field__hint">Приложение само SMS не отправляет: сообщение уходит с вашего телефона по тарифу оператора.</p>
+          <button type="button" class="btn btn-quiet btn-sm" data-action="reset-confirm-template">${icon('refresh', 15)} Сбросить шаблон</button>
         </div>
       </section>
 
@@ -885,7 +913,7 @@ export function viewSettings(db, state) {
         <input type="file" id="import-file" accept=".json,application/json" class="is-hidden">
       </section>
 
-      <p class="about"><b>Смена</b> · версия 1.3. Данные хранятся только на этом устройстве, в локальном хранилище браузера. Регулярно делайте резервную копию, чтобы не потерять записи при очистке браузера.</p>
+      <p class="about"><b>Смена</b> · версия 1.4. Данные хранятся только на этом устройстве, в локальном хранилище браузера. Регулярно делайте резервную копию, чтобы не потерять записи при очистке браузера.</p>
     </div>
   </div>`;
 }

@@ -23,6 +23,8 @@ export const DEFAULT_CATEGORIES = ['Шугаринг', 'Восковая деп�
 
 export const DEFAULT_SMS_TEMPLATE = 'Здравствуйте, {имя}! Напоминаю: {дата} в {время} — {услуги}. Мастер: {мастер}. Если планы изменились, напишите.';
 
+export const DEFAULT_CONFIRM_TEMPLATE = 'Здравствуйте, {имя}! Вы записаны: {дата} в {время} — {услуги}. Мастер: {мастер}. Если планы изменились, напишите.';
+
 export const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 export const MONTHS_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 export const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS = {
   workEnd: 21,
   reminderMin: REMINDER_DEFAULT_MIN,
   smsTemplate: DEFAULT_SMS_TEMPLATE,
+  confirmTemplate: DEFAULT_CONFIRM_TEMPLATE,
 };
 
 // ---------- id и даты ----------
@@ -235,6 +238,10 @@ export function smsTemplate(settings) {
   return String((settings && settings.smsTemplate) || '').trim() || DEFAULT_SMS_TEMPLATE;
 }
 
+export function confirmTemplate(settings) {
+  return String((settings && settings.confirmTemplate) || '').trim() || DEFAULT_CONFIRM_TEMPLATE;
+}
+
 export function reminderVars(a, settings) {
   const fullName = String(a.clientName || '').trim() || 'клиент';
   return {
@@ -255,9 +262,16 @@ export function fillSmsTemplate(tpl, vars) {
   });
 }
 
-export function buildReminderText(appt, settings) {
-  const text = fillSmsTemplate(smsTemplate(settings), reminderVars(appt, settings));
+function cleanSmsText(text) {
   return text.replace(/[ \t]+/g, ' ').replace(/[ \t]+\n/g, '\n').trim();
+}
+
+export function buildReminderText(appt, settings) {
+  return cleanSmsText(fillSmsTemplate(smsTemplate(settings), reminderVars(appt, settings)));
+}
+
+export function buildConfirmText(appt, settings) {
+  return cleanSmsText(fillSmsTemplate(confirmTemplate(settings), reminderVars(appt, settings)));
 }
 
 /** Сколько SMS займёт текст: кириллица — 70 символов на часть, латиница — 160 */
@@ -436,6 +450,7 @@ export function normalizeDb(raw) {
   settings.masterName = String(settings.masterName ?? DEFAULT_SETTINGS.masterName);
   settings.specialty = String(settings.specialty ?? DEFAULT_SETTINGS.specialty);
   settings.smsTemplate = String(settings.smsTemplate ?? DEFAULT_SMS_TEMPLATE).slice(0, 400);
+  settings.confirmTemplate = String(settings.confirmTemplate ?? DEFAULT_CONFIRM_TEMPLATE).slice(0, 400);
 
   const arr = (v) => (Array.isArray(v) ? v : []);
   return {
