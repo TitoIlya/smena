@@ -1,0 +1,13 @@
+{
+  "name": "smena-push-sender",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Отправка фоновых Web Push-напоминаний «Смены» через GitHub Actions",
+  "scripts": {
+    "send": "node send.mjs ../push-data"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

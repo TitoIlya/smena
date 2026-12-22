@@ -1,0 +1,65 @@
+name: Push-напоминания
+
+# Каждые ~5 минут проверяет ветку push-data и отправляет наступившие Web Push-напоминания.
+# Время запуска GitHub может сдвигать на несколько минут; для режима «За день» это некритично.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: smena-push
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Код из main
+        uses: actions/checkout@v4
+
+      - name: Данные устройств из ветки push-data
+        uses: actions/checkout@v4
+        with:
+          ref: push-data
+          path: push-data
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Зависимости отправителя
+        working-directory: push-sender
+        run: npm ci --no-audit --no-fund
+
+      - name: Отправить наступившие напоминания
+        run: node push-sender/send.mjs push-data
+        env:
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+
+      - name: Сохранить отметки об отправке
+        working-directory: push-data
+        run: |
+          git config user.name "smena-push-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "state: no changes"
+            exit 0
+          fi
+          git commit -m "push: отметки об отправке $(date -u +%FT%TZ)"
+          for i in 1 2 3; do
+            if git pull --rebase --autostash origin push-data && git push origin HEAD:push-data; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::Не удалось сохранить state в ветку push-data"
+          exit 1

@@ -8,6 +8,7 @@ import * as V from './views.js';
 import { openApptForm } from './dialog-appt.js';
 import { openClientCard, openClientForm } from './dialog-clients.js';
 import { openServiceForm, openExpenseForm } from './dialog-catalog.js';
+import * as P from './push.js';
 
 const VIEWS = ['schedule', 'clients', 'finance', 'services', 'settings'];
 
@@ -154,6 +155,7 @@ async function handleImportFile(input) {
     S.saveDb(ctx.db);
     resetViewState();
     render();
+    P.schedulePushSync(ctx.db, 300);
     toast('Данные загружены из копии');
   } catch (err) {
     toast('Не удалось прочитать файл — нужен JSON-файл резервной копии «Смены»', { duration: 4500 });
@@ -183,6 +185,7 @@ async function loadDemo() {
   try { localStorage.removeItem(S.NOTIFIED_KEY); } catch (e) { /* ignore */ }
   resetViewState();
   render();
+  P.schedulePushSync(ctx.db, 300);
   toast('Демо-данные загружены');
 }
 
@@ -199,6 +202,7 @@ async function clearAll() {
   try { localStorage.removeItem(S.NOTIFIED_KEY); } catch (e) { /* ignore */ }
   resetViewState();
   render();
+  P.schedulePushSync(ctx.db, 300);
   toast('Все данные удалены');
 }
 
@@ -253,6 +257,68 @@ async function askNotify() {
   } else {
     toast('Разрешение не выдано');
   }
+  render();
+}
+
+async function connectPush() {
+  if (!P.pushSupported()) {
+    toast(P.unavailableReason() || 'Фоновые уведомления недоступны в этом браузере', { duration: 6000 });
+    return;
+  }
+  const input = document.getElementById('push-token');
+  const saved = P.loadPushSettings();
+  const typed = P.normalizeToken(input ? input.value : '');
+  const token = typed || saved.token;
+  if (!token) {
+    toast('Вставьте токен GitHub — как его получить, написано в подсказке ниже', { duration: 5000 });
+    return;
+  }
+  let perm = 'Notification' in window ? Notification.permission : 'denied';
+  if (perm === 'default') {
+    try { perm = await Notification.requestPermission(); } catch (e) { perm = Notification.permission; }
+  }
+  if (perm !== 'granted') {
+    toast(perm === 'denied' ? 'Уведомления запрещены в настройках браузера или iPhone' : 'Без разрешения на уведомления push не заработает', { duration: 5000 });
+    render();
+    return;
+  }
+  if (input) input.value = token;
+  P.savePushSettings({ enabled: true, token, lastError: '' });
+  const res = await P.syncPushNow(ctx.db, { force: true });
+  if (res && res.ok) {
+    toast(res.count
+      ? `Push подключён: напоминаний в очереди — ${res.count}`
+      : 'Push подключён. Сейчас нет записей, о которых напоминать', { duration: 5000 });
+  } else {
+    toast((res && res.error) || 'Не удалось подключить push-уведомления', { duration: 6500 });
+  }
+  render();
+}
+
+async function syncPushManual() {
+  const res = await P.syncPushNow(ctx.db, { force: true });
+  if (res && res.ok) {
+    toast(res.count
+      ? `Расписание отправлено: напоминаний в очереди — ${res.count}`
+      : 'Расписание обновлено: сейчас нечего отправлять', { duration: 4000 });
+  } else if (res && res.skipped) {
+    toast('Сначала подключите push-уведомления', { duration: 4000 });
+  } else {
+    toast((res && res.error) || 'Не удалось обновить push-уведомления', { duration: 6000 });
+  }
+  if (ctx.state.view === 'settings') render();
+}
+
+async function disablePushFlow() {
+  const ok = await confirmDialog({
+    title: 'Отключить уведомления при закрытом приложении?',
+    text: 'Файл этого устройства будет удалён из ветки push-data, токен GitHub — с этого устройства. Уведомления внутри приложения и при открытой «Смене» продолжат работать.',
+    confirmLabel: 'Отключить',
+    danger: true,
+  });
+  if (!ok) return;
+  await P.disablePush();
+  toast('Push-уведомления отключены');
   render();
 }
 
@@ -320,6 +386,9 @@ async function handleAction(action, data) {
       toast('Шаблон напоминания сброшен');
       break;
     case 'ask-notify': askNotify(); break;
+    case 'push-connect': connectPush(); break;
+    case 'push-sync': syncPushManual(); break;
+    case 'push-disable': disablePushFlow(); break;
     case 'install': installApp(); break;
     default: break;
   }
@@ -446,7 +515,11 @@ function checkReminders() {
       changed = true;
     }
   }
-  if (changed) S.saveNotified(notified);
+  if (changed) {
+    S.saveNotified(notified);
+    // напоминание уже показано локально — убираем его из очереди фоновой отправки
+    P.schedulePushSync(ctx.db, 400);
+  }
   updateReminderBar();
 }
 
@@ -606,9 +679,22 @@ function bindEvents() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (e) => {
       const d = e.data;
-      if (d && d.type === 'smena:open-appt') openApptById(d.apptId, { focusRemind: true });
+      if (!d) return;
+      if (d.type === 'smena:open-appt') openApptById(d.apptId, { focusRemind: true });
+      else if (d.type === 'smena:push-changed') P.schedulePushSync(ctx.db, 300);
     });
   }
+
+  // обновляем строку статуса push после фоновой синхронизации, не перерисовывая форму
+  window.addEventListener('smena:push-status', () => {
+    const el = document.getElementById('push-status');
+    if (!el) return;
+    const st = V.pushStatusView(P.loadPushSettings());
+    el.className = `push-status push-status--${st.tone}`;
+    el.textContent = st.text;
+  });
+
+  window.addEventListener('online', () => P.schedulePushSync(ctx.db, 800));
 }
 
 function updateSmsPreview(template) {
@@ -660,7 +746,10 @@ function init() {
   ctx.db = S.loadDb();
   ctx.state.scheduleDate = S.todayISO();
   ctx.state.finAnchor = S.todayISO();
-  ctx.save = () => S.saveDb(ctx.db);
+  ctx.save = () => {
+    S.saveDb(ctx.db);
+    P.schedulePushSync(ctx.db, 1500);
+  };
   ctx.render = render;
   ctx.toast = toast;
 
@@ -679,10 +768,12 @@ function init() {
     if (!document.hidden) {
       checkReminders();
       updateNowLine();
+      P.schedulePushSync(ctx.db, 600);
     }
   });
 
   registerServiceWorker();
+  P.schedulePushSync(ctx.db, 2200);
 }
 
 init();

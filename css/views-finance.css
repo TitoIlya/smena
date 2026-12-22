@@ -246,3 +246,62 @@
 
 .about { padding: 2px 4px 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
 .about b { color: var(--ink-2); font-weight: 600; }
+
+/* ---------- push-уведомления при закрытом приложении ---------- */
+
+.push-status {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #F8F5FB;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.push-status--ok { border-color: #BFE3D5; background: #ECF8F3; color: #1C5B48; }
+.push-status--err { border-color: #F0C2C2; background: #FDF0F0; color: #8E2626; }
+.push-status--warn { border-color: #F2D6A8; background: #FDF6E8; color: #7A4A10; }
+.push-status--wait { border-color: var(--line); background: #F8F5FB; color: var(--ink-2); }
+
+.push-token-field { margin: 12px 0 0; }
+.push-token-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.push-token-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.push-token-row .btn { flex: none; }
+.push-perm-btn { margin-top: 10px; }
+.push-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+.push-help {
+  margin-top: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #FBF9FD;
+}
+.push-help summary {
+  padding: 10px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.push-help ol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.push-help a { color: var(--rose); overflow-wrap: anywhere; }
+.push-help .field__hint { margin: 0 0 10px; }
+
+.settings-card > .field__hint { margin-top: 12px; }

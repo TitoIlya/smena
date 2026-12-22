@@ -1,6 +1,6 @@
 // Смена — сервис-воркер: офлайн-кэш оболочки (cache-first)
 
-const CACHE = 'smena-v3';
+const CACHE = 'smena-v4';
 
 const FONTS = [
   'onest-400-cyrillic.woff2', 'onest-400-latin.woff2',
@@ -15,7 +15,7 @@ const FONTS = [
 
 const JS = [
   'app.js', 'ctx.js', 'dialog-appt.js', 'dialog-catalog.js', 'dialog-clients.js',
-  'icons.js', 'store.js', 'ui.js', 'views.js',
+  'icons.js', 'push-config.js', 'push.js', 'store.js', 'ui.js', 'views.js',
 ].map((f) => `./js/${f}`);
 
 const ASSETS = [
@@ -82,6 +82,51 @@ self.addEventListener('fetch', (event) => {
 });
 
 // ---------- уведомления ----------
+
+// Фоновый Web Push (приходит, даже когда приложение закрыто).
+// Payload: { title, body, apptId, kind, tag, requireInteraction }.
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (e) {
+    try { payload = { body: event.data ? event.data.text() : '' }; } catch (err) { payload = {}; }
+  }
+  const apptId = payload.apptId || null;
+  const opts = {
+    body: payload.body || '',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    // тот же tag, что у локального уведомления, — повтор не плодит две карточки
+    tag: payload.tag || (apptId ? `smena-appt-${apptId}` : 'smena-appt'),
+    lang: 'ru',
+    requireInteraction: payload.requireInteraction !== false,
+    data: {
+      apptId,
+      kind: payload.kind || 'client-reminder',
+      url: `./index.html${apptId ? `#appt=${encodeURIComponent(apptId)}` : ''}`,
+    },
+  };
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'Смена', opts).catch(() => {})
+  );
+});
+
+// Браузер обновил push-подписку — просим открытое приложение пересинхронизировать её с GitHub.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const old = event.oldSubscription;
+      if (!old) return;
+      const sub = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: old.options && old.options.applicationServerKey,
+      });
+      const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      list.forEach((c) => c.postMessage({ type: 'smena:push-changed', subscription: sub.toJSON() }));
+    } catch (e) { /* приложение пересинхронизирует подписку при следующем открытии */ }
+  })());
+});
 
 self.addEventListener('notificationclick', (event) => {
   const data = event.notification.data || {};

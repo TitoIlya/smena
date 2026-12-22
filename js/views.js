@@ -4,6 +4,7 @@ import * as S from './store.js';
 import { icon } from './icons.js';
 import { esc } from './ui.js';
 import { pad2 } from './ctx.js';
+import * as P from './push.js';
 
 const HOUR_H = 86;
 
@@ -647,8 +648,8 @@ function notificationStatus(perm) {
   }
   if (perm === 'granted') {
     return S.isIOS()
-      ? 'Разрешены. Уведомление придёт, пока «Смена» открыта на экране. Когда приложение закрыто, iOS не даёт ему проснуться по времени — подсказка появится сразу при следующем открытии.'
-      : 'Разрешены. Уведомление придёт в выбранное время, пока вкладка или установленное приложение открыты (даже свёрнуты).';
+      ? 'Разрешены. Пока «Смена» открыта, уведомление придёт сразу. Когда приложение закрыто, напоминание приходит через фоновый Push — подключите его в блоке ниже. На iPhone он работает только у приложения с экрана «Домой» (iOS 16.4+).'
+      : 'Разрешены. Пока «Смена» открыта (даже свёрнута), уведомление придёт сразу. Когда приложение закрыто, подключите фоновый Push в блоке ниже — он отправит уведомление через GitHub Actions.';
   }
   if (perm === 'denied') return 'Запрещены в настройках браузера или iPhone. Подсказки внутри приложения продолжат работать.';
   return 'Ещё не запрошены. Разрешите, чтобы получать уведомления о том, что пора напомнить клиенту.';
@@ -663,6 +664,25 @@ export function reminderLabel(min) {
     180: 'За 3 часа',
     1440: 'За день (накануне)',
   }[Number(min)] || 'За день (накануне)';
+}
+
+export function pushStatusView(push) {
+  const reason = P.unavailableReason();
+  if (reason) return { tone: 'off', text: reason };
+  if (!push || !push.enabled || !push.token) {
+    return { tone: 'off', text: 'Не подключено. Вставьте токен GitHub и нажмите «Подключить».' };
+  }
+  if (push.lastError) return { tone: 'err', text: `Ошибка: ${push.lastError}` };
+  if (!push.lastOkAt) return { tone: 'wait', text: 'Подключено, сохраняем расписание…' };
+  const queue = push.lastCount
+    ? `напоминаний в очереди: ${push.lastCount}`
+    : 'сейчас нечего отправлять';
+  return { tone: 'ok', text: `Подключено · ${queue} · синхронизировано ${S.fmtDateTime(push.lastOkAt)}` };
+}
+
+export function pushStatusHtml(push) {
+  const st = pushStatusView(push);
+  return `<div class="push-status push-status--${st.tone}" id="push-status" role="status">${esc(st.text)}</div>`;
 }
 
 export function smsSampleText(settings) {
@@ -697,6 +717,53 @@ export function viewSettings(db, state) {
     installCard = `<section class="card settings-card">
         <h2 class="card__title">Установить на iPhone</h2>
         <p class="card__sub">В Safari нажмите «Поделиться» ${icon('upload', 15)} и выберите «На экран „Домой“». «Смена» появится на экране «Домой» и откроется как отдельное приложение — без адресной строки браузера.</p>
+      </section>`;
+  }
+
+  const push = P.loadPushSettings();
+  const pushSupported = P.pushSupported();
+  const permGranted = 'Notification' in window && Notification.permission === 'granted';
+  const permDenied = 'Notification' in window && Notification.permission === 'denied';
+  const pushConnected = pushSupported && permGranted && push.enabled && !!push.token && !push.lastError;
+  const showPushToken = pushSupported && !pushConnected;
+  const pushHasSaved = !!(push.enabled || push.token);
+  let pushCard = '';
+  if (P.PUSH_CONFIG.enabled) {
+    const controls = [];
+    if (showPushToken) {
+      controls.push(`<div class="field push-token-field">
+          <label class="field__label" for="push-token">Токен GitHub (fine-grained)</label>
+          <div class="push-token-row">
+            <input class="input push-token-input" id="push-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" value="${esc(push.token)}">
+            <button type="button" class="btn btn-primary btn-sm" data-action="push-connect">${icon('bell', 15)} ${push.token ? 'Сохранить и обновить' : 'Подключить'}</button>
+          </div>
+        </div>`);
+    }
+    if (pushSupported && !permGranted && !permDenied) {
+      controls.push(`<button type="button" class="btn btn-quiet btn-sm push-perm-btn" data-action="ask-notify">${icon('bell', 16)} Разрешить уведомления</button>`);
+    }
+    const buttons = [];
+    if (pushConnected) buttons.push(`<button type="button" class="btn btn-quiet btn-sm" data-action="push-sync">${icon('refresh', 15)} Обновить сейчас</button>`);
+    if (pushHasSaved) buttons.push(`<button type="button" class="btn btn-ghost-danger btn-sm" data-action="push-disable">${icon('x', 15)} Отключить</button>`);
+    const pushHelp = pushSupported ? `
+        ${buttons.length ? `<div class="push-actions">${buttons.join('')}</div>` : ''}
+        <details class="push-help">
+          <summary>Как получить токен GitHub (один раз, бесплатно)</summary>
+          <ol>
+            <li>Откройте <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> и войдите в свой аккаунт.</li>
+            <li>Token name — любое (например, «Смена»). Expiration — на ваш выбор: когда срок истечёт, создайте новый токен и вставьте сюда. Repository access → <b>Only select repositories</b> → <b>TitoIlya/smena</b>.</li>
+            <li>Permissions → Repository permissions → <b>Contents</b> → <b>Read and write</b>. Другие права не нужны.</li>
+            <li>Generate token, скопируйте его (начинается с <code>github_pat_</code>) и вставьте в поле выше, затем нажмите «Подключить».</li>
+          </ol>
+          <p class="field__hint">Токен хранится только на этом устройстве, в резервную копию не попадает и даёт доступ только к репозиторию <b>${esc(P.PUSH_CONFIG.owner)}/${esc(P.PUSH_CONFIG.repo)}</b> (ветка <code>${esc(P.PUSH_CONFIG.dataBranch)}</code>). На каждом устройстве, где нужны фоновые уведомления, подключите токен отдельно — можно тот же самый.</p>
+        </details>
+        <p class="field__hint">В ветку <code>${esc(P.PUSH_CONFIG.dataBranch)}</code> попадают только технический ключ устройства и времена напоминаний (id записи, срок) — без имён клиентов, телефонов, услуг и заметок. GitHub Actions проверяет расписание примерно каждые 5 минут и отправляет уведомление; возможна задержка на несколько минут. Для публичного репозитория это бесплатно. GitHub может приостановить расписание после 60 дней без активности репозитория — тогда обновите токен или запустите проверку вручную на GitHub. Тестовое уведомление прямо сейчас показывает кнопка «Проверить» в блоке «Напоминания мастеру».</p>` : '';
+    pushCard = `<section class="card settings-card" id="push-card">
+        <h2 class="card__title">Уведомления при закрытом приложении</h2>
+        <p class="card__sub">Web Push будит «Смену», даже когда она полностью закрыта: когда пора напомнить клиенту (в режиме «За день (накануне)» — в любой момент предыдущего дня), придёт системное уведомление. Нажатие на него откроет нужную запись с готовым текстом SMS.</p>
+        ${pushStatusHtml(push)}
+        ${controls.join('')}
+        ${pushHelp}
       </section>`;
   }
 
@@ -759,8 +826,10 @@ export function viewSettings(db, state) {
           </div>
           ${notifBtn}
         </div>
-        ${S.isIOS() ? `<p class="field__hint">На iPhone уведомление приходит, пока «Смена» открыта на экране. Если приложение было закрыто, подсказка появится сразу при следующем открытии. «За день (накануне)» напомнит в любой момент предыдущего дня и будет ждать, пока вы не отправите SMS.</p>` : `<p class="field__hint">«За день (накануне)» — подсказка появится в предыдущий день и не пропадёт, пока вы не отправите клиенту SMS или WhatsApp. Напоминание в приложении работает и без системных уведомлений.</p>`}
+        ${S.isIOS() ? `<p class="field__hint">На iPhone напоминание приходит, пока «Смена» открыта; а если подключить фоновый Push (в установленном приложении, iOS 16.4+), — и когда приложение закрыто. «За день (накануне)» напомнит в любой момент предыдущего дня и будет ждать, пока вы не отправите SMS.</p>` : `<p class="field__hint">«За день (накануне)» — подсказка появится в предыдущий день и не пропадёт, пока вы не отправите клиенту SMS или WhatsApp. Напоминание внутри приложения работает и без системных уведомлений; чтобы оно приходило при закрытом приложении, подключите фоновый Push выше.</p>`}
       </section>
+
+      ${pushCard}
 
       <section class="card settings-card">
         <h2 class="card__title">Напоминание клиенту</h2>
@@ -816,7 +885,7 @@ export function viewSettings(db, state) {
         <input type="file" id="import-file" accept=".json,application/json" class="is-hidden">
       </section>
 
-      <p class="about"><b>Смена</b> · версия 1.2. Данные хранятся только на этом устройстве, в локальном хранилище браузера. Регулярно делайте резервную копию, чтобы не потерять записи при очистке браузера.</p>
+      <p class="about"><b>Смена</b> · версия 1.3. Данные хранятся только на этом устройстве, в локальном хранилище браузера. Регулярно делайте резервную копию, чтобы не потерять записи при очистке браузера.</p>
     </div>
   </div>`;
 }
