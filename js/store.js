@@ -25,6 +25,16 @@ export const DEFAULT_SMS_TEMPLATE = 'Здравствуйте, {имя}! Нап�
 
 export const DEFAULT_CONFIRM_TEMPLATE = 'Здравствуйте, {имя}! Вы записаны: {дата} в {время} — {услуги}. Мастер: {мастер}. Если планы изменились, напишите.';
 
+export const DEFAULT_WINBACK_TEMPLATE = 'Здравствуйте, {имя}! Давно вас не было: последний визит — {дата}, прошло уже {дней}. Запишитесь на удобное время, жду вас. Мастер: {мастер}.';
+
+export const DEFAULT_BIRTHDAY_TEMPLATE = 'Здравствуйте, {имя}! Поздравляю с днём рождения! Желаю крепкого здоровья, хорошего настроения и сияющей кожи. Жду вас в гости. Мастер: {мастер}.';
+
+export const WINBACK_OPTIONS = [30, 45, 60, 90, 120];
+export const WINBACK_DEFAULT_DAYS = 60;
+export const WINBACK_COOLDOWN_DAYS = 30;
+export const BIRTHDAY_WINDOW_OPTIONS = [0, 1, 3, 7, 14, 30];
+export const BIRTHDAY_WINDOW_DEFAULT = 7;
+
 export const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 export const MONTHS_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 export const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -42,6 +52,10 @@ export const DEFAULT_SETTINGS = {
   reminderMin: REMINDER_DEFAULT_MIN,
   smsTemplate: DEFAULT_SMS_TEMPLATE,
   confirmTemplate: DEFAULT_CONFIRM_TEMPLATE,
+  winbackDays: WINBACK_DEFAULT_DAYS,
+  winbackTemplate: DEFAULT_WINBACK_TEMPLATE,
+  birthdayDays: BIRTHDAY_WINDOW_DEFAULT,
+  birthdayTemplate: DEFAULT_BIRTHDAY_TEMPLATE,
 };
 
 // ---------- id и даты ----------
@@ -242,6 +256,14 @@ export function confirmTemplate(settings) {
   return String((settings && settings.confirmTemplate) || '').trim() || DEFAULT_CONFIRM_TEMPLATE;
 }
 
+export function winbackTemplate(settings) {
+  return String((settings && settings.winbackTemplate) || '').trim() || DEFAULT_WINBACK_TEMPLATE;
+}
+
+export function birthdayTemplate(settings) {
+  return String((settings && settings.birthdayTemplate) || '').trim() || DEFAULT_BIRTHDAY_TEMPLATE;
+}
+
 export function reminderVars(a, settings) {
   const fullName = String(a.clientName || '').trim() || 'клиент';
   return {
@@ -272,6 +294,138 @@ export function buildReminderText(appt, settings) {
 
 export function buildConfirmText(appt, settings) {
   return cleanSmsText(fillSmsTemplate(confirmTemplate(settings), reminderVars(appt, settings)));
+}
+
+// ---------- забота о клиентах: «давно не были» и «день рождения» ----------
+
+function masterNameOf(settings) {
+  return String((settings && settings.masterName) || '').trim() || 'мастер';
+}
+
+function firstNameOf(fullName) {
+  return (String(fullName || '').trim() || 'клиент').split(/\s+/)[0];
+}
+
+export function isValidBirthday(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return false;
+  const d = fromISO(s);
+  return d.getFullYear() === Number(m[1]) && d.getMonth() + 1 === Number(m[2]) && d.getDate() === Number(m[3]);
+}
+
+/** Месяц и число дня рождения из строки YYYY-MM-DD (год не важен) */
+export function parseBirthday(s) {
+  if (!isValidBirthday(s)) return null;
+  const [, , m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  return { month: Number(m), day: Number(d) };
+}
+
+/** Сколько дней до ближайшего дня рождения: 0 — сегодня, 1 — завтра … */
+export function daysUntilBirthday(birthday, today = todayISO()) {
+  const md = parseBirthday(birthday);
+  if (!md) return null;
+  const t = fromISO(today);
+  const todayMid = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  let b = new Date(t.getFullYear(), md.month - 1, md.day);
+  if (b < todayMid) b = new Date(t.getFullYear() + 1, md.month - 1, md.day);
+  return Math.round((b.getTime() - todayMid.getTime()) / 86400000);
+}
+
+/** Ближайший день рождения клиента: { days, date (YYYY-MM-DD), label («25 декабря») } */
+export function birthdayDetails(client, today = todayISO()) {
+  if (!client) return null;
+  const days = daysUntilBirthday(client.birthday, today);
+  if (days === null) return null;
+  const date = addDays(today, days);
+  return { days, date, label: fmtDateLong(date) };
+}
+
+export function birthdayWindowDays(settings) {
+  const v = Number(settings && settings.birthdayDays);
+  return BIRTHDAY_WINDOW_OPTIONS.includes(v) ? v : BIRTHDAY_WINDOW_DEFAULT;
+}
+
+/** Клиенты с днём рождения в ближайшие birthdayDays дней (уже поздравленных в этом году пропускаем) */
+export function upcomingBirthdays(db, today = todayISO()) {
+  const windowDays = birthdayWindowDays(db.settings);
+  const list = [];
+  for (const client of db.clients || []) {
+    const info = birthdayDetails(client, today);
+    if (!info || info.days > windowDays) continue;
+    if (client.birthdayGreetedFor === info.date) continue;
+    list.push({ client, ...info });
+  }
+  return list.sort((a, b) => a.days - b.days || a.client.name.localeCompare(b.client.name, 'ru'));
+}
+
+export function winbackThreshold(settings) {
+  const v = Number(settings && settings.winbackDays);
+  return WINBACK_OPTIONS.includes(v) ? v : WINBACK_DEFAULT_DAYS;
+}
+
+/** Последний выполненный визит клиента и сколько дней прошло */
+export function winbackDetails(db, client, today = todayISO()) {
+  if (!client) return null;
+  const done = (db.appointments || [])
+    .filter((a) => a.clientId === client.id && a.status === 'done' && a.date <= today)
+    .sort((x, y) => y.date.localeCompare(x.date) || minutes(y.start) - minutes(x.start));
+  if (!done.length) return null;
+  const lastVisit = done[0];
+  const days = Math.max(0, Math.round((fromISO(today).getTime() - fromISO(lastVisit.date).getTime()) / 86400000));
+  return {
+    lastVisit,
+    days,
+    dateLabel: fmtDateLong(lastVisit.date),
+    services: serviceNames(lastVisit) || 'услуга',
+  };
+}
+
+/**
+ * Клиенты, которые давно не были: есть выполненный визит старше порога,
+ * нет будущей записи и мы не писали им за последние WINBACK_COOLDOWN_DAYS дней.
+ */
+export function winbackClients(db, today = todayISO(), now = Date.now()) {
+  const threshold = winbackThreshold(db.settings);
+  const cooldownMs = WINBACK_COOLDOWN_DAYS * 86400000;
+  const list = [];
+  for (const client of db.clients || []) {
+    if (client.winbackContactedAt) {
+      const t = new Date(client.winbackContactedAt).getTime();
+      if (Number.isFinite(t) && now - t < cooldownMs) continue;
+    }
+    const hasUpcoming = (db.appointments || []).some(
+      (a) => a.clientId === client.id && a.status === 'planned' && a.date >= today
+    );
+    if (hasUpcoming) continue;
+    const info = winbackDetails(db, client, today);
+    if (!info || info.days <= threshold) continue;
+    list.push({ client, ...info });
+  }
+  return list.sort((a, b) => b.days - a.days || a.client.name.localeCompare(b.client.name, 'ru'));
+}
+
+export function buildBirthdayText(client, settings, occurrenceDate) {
+  const fullName = String((client && client.name) || '').trim();
+  const vars = {
+    'имя': firstNameOf(fullName),
+    'клиент': fullName || 'клиент',
+    'дата': occurrenceDate ? fmtDateLong(occurrenceDate) : '',
+    'мастер': masterNameOf(settings),
+  };
+  return cleanSmsText(fillSmsTemplate(birthdayTemplate(settings), vars));
+}
+
+export function buildWinbackText(client, lastVisit, days, settings) {
+  const fullName = String((client && client.name) || '').trim();
+  const vars = {
+    'имя': firstNameOf(fullName),
+    'клиент': fullName || 'клиент',
+    'дата': lastVisit && lastVisit.date ? fmtDateLong(lastVisit.date) : '',
+    'дней': pluralize(Math.max(0, Math.round(Number(days) || 0)), 'день', 'дня', 'дней'),
+    'услуги': (lastVisit && serviceNames(lastVisit)) || 'услуга',
+    'мастер': masterNameOf(settings),
+  };
+  return cleanSmsText(fillSmsTemplate(winbackTemplate(settings), vars));
 }
 
 /** Сколько SMS займёт текст: кириллица — 70 символов на часть, латиница — 160 */
@@ -451,6 +605,10 @@ export function normalizeDb(raw) {
   settings.specialty = String(settings.specialty ?? DEFAULT_SETTINGS.specialty);
   settings.smsTemplate = String(settings.smsTemplate ?? DEFAULT_SMS_TEMPLATE).slice(0, 400);
   settings.confirmTemplate = String(settings.confirmTemplate ?? DEFAULT_CONFIRM_TEMPLATE).slice(0, 400);
+  settings.winbackTemplate = String(settings.winbackTemplate ?? DEFAULT_WINBACK_TEMPLATE).slice(0, 400);
+  settings.birthdayTemplate = String(settings.birthdayTemplate ?? DEFAULT_BIRTHDAY_TEMPLATE).slice(0, 400);
+  settings.winbackDays = winbackThreshold(settings);
+  settings.birthdayDays = birthdayWindowDays(settings);
 
   const arr = (v) => (Array.isArray(v) ? v : []);
   return {
@@ -543,13 +701,14 @@ export function seedDemo(anchor = todayISO()) {
   ];
 
   const clients = [
-    { id: 'c1', name: 'Анна Соколова', phone: '+7 916 214-58-30', notes: 'Чувствительная кожа, склонность к вросшим волоскам. Любит тёплый шугаринг.', createdAt: '2026-01-12T09:00:00.000Z' },
-    { id: 'c2', name: 'Мария Лебедева', phone: '+7 903 771-02-18', notes: 'Удобнее после 16:00 — приходит после работы.', createdAt: '2026-01-20T09:00:00.000Z' },
-    { id: 'c3', name: 'Екатерина Волкова', phone: '+7 925 630-44-91', notes: 'Тонкая чувствительная кожа — только тёплый шугаринг.', createdAt: '2026-02-03T09:00:00.000Z' },
+    { id: 'c1', name: 'Анна Соколова', phone: '+7 916 214-58-30', birthday: `1992-${addDays(anchor, 2).slice(5)}`, notes: 'Чувствительная кожа, склонность к вросшим волоскам. Любит тёплый шугаринг.', createdAt: '2026-01-12T09:00:00.000Z' },
+    { id: 'c2', name: 'Мария Лебедева', phone: '+7 903 771-02-18', birthday: `1988-${anchor.slice(5)}`, notes: 'Удобнее после 16:00 — приходит после работы.', createdAt: '2026-01-20T09:00:00.000Z' },
+    { id: 'c3', name: 'Екатерина Волкова', phone: '+7 925 630-44-91', birthday: `1990-${addDays(anchor, 6).slice(5)}`, notes: 'Тонкая чувствительная кожа — только тёплый шугаринг.', createdAt: '2026-02-03T09:00:00.000Z' },
     { id: 'c4', name: 'Ольга Морозова', phone: '+7 926 118-73-55', notes: '', createdAt: '2026-03-15T09:00:00.000Z' },
     { id: 'c5', name: 'Дарья Новикова', phone: '+7 909 405-61-27', notes: 'Кожа склонна к сухости, после процедуры — увлажняющий крем.', createdAt: '2026-04-02T09:00:00.000Z' },
     { id: 'c6', name: 'Елена Крылова', phone: '+7 915 880-39-14', notes: 'Постоянная клиентка, оплачивает переводом.', createdAt: '2026-05-19T09:00:00.000Z' },
     { id: 'c7', name: 'Ирина Зайцева', phone: '+7 977 302-95-60', notes: 'Пришла по рекомендации Анны.', createdAt: '2026-11-28T09:00:00.000Z' },
+    { id: 'c8', name: 'Светлана Кузнецова', phone: '+7 926 555-14-08', birthday: '1985-07-12', notes: 'Была постоянной клиенткой, давно не записывалась — стоит напомнить о себе.', createdAt: '2025-11-09T09:00:00.000Z' },
   ];
 
   const svc = (id) => services.find((s) => s.id === id);
@@ -633,6 +792,8 @@ export function seedDemo(anchor = todayISO()) {
     mk('c2', ['s5'], -52, '10:00', 'done'),
     mk('c7', ['s4'], -52, '13:00', 'done'),
     mk('c6', ['s7'], -52, '16:00', 'done'),
+    // давно не была — для примера «Давно не были»
+    mk('c8', ['s2'], -78, '12:00', 'done', 'Давняя клиентка, пора напомнить о себе'),
   ];
 
   const monthStart = `${anchor.slice(0, 8)}01`;

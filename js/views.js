@@ -325,6 +325,66 @@ function clientRowHtml(db, client) {
   </button>`;
 }
 
+function birthdayRowHtml(item) {
+  const c = item.client;
+  const when = item.days === 0
+    ? 'Сегодня'
+    : item.days === 1
+      ? 'Завтра'
+      : `Через ${S.pluralize(item.days, 'день', 'дня', 'дней')}`;
+  return `<button type="button" class="care-row care-row--bday" data-action="open-birthday" data-id="${esc(c.id)}">
+    ${avatarHtml(c.name, c.id)}
+    <span class="care-row__main">
+      <span class="care-row__name">${esc(c.name)}</span>
+      <span class="care-row__meta">${esc(item.label)}${c.phone ? ` · ${esc(c.phone)}` : ''}</span>
+    </span>
+    <span class="care-row__badge ${item.days === 0 ? 'is-today' : ''}">${esc(when)}</span>
+    <span class="care-row__chev" aria-hidden="true">${icon('chevronRight', 18)}</span>
+  </button>`;
+}
+
+function winbackRowHtml(item) {
+  const c = item.client;
+  const daysLabel = S.pluralize(item.days, 'день', 'дня', 'дней');
+  return `<button type="button" class="care-row care-row--winback" data-action="open-winback" data-id="${esc(c.id)}">
+    ${avatarHtml(c.name, c.id)}
+    <span class="care-row__main">
+      <span class="care-row__name">${esc(c.name)}</span>
+      <span class="care-row__meta">Последний визит ${esc(item.dateLabel)}${item.services ? ` · ${esc(item.services)}` : ''}</span>
+    </span>
+    <span class="care-row__badge care-row__badge--muted">${esc(daysLabel)}</span>
+    <span class="care-row__chev" aria-hidden="true">${icon('chevronRight', 18)}</span>
+  </button>`;
+}
+
+export function careStackHtml(db) {
+  const bdays = S.upcomingBirthdays(db);
+  const winbacks = S.winbackClients(db);
+  if (!bdays.length && !winbacks.length) return '';
+  const bdayCard = bdays.length ? `<section class="care-card care-card--bday" aria-labelledby="care-bday-title">
+      <div class="care-card__head">
+        <span class="care-card__icon" aria-hidden="true">${icon('sparkles', 18)}</span>
+        <div class="care-card__titles">
+          <h2 class="care-card__title" id="care-bday-title">День рождения <span class="care-card__count">${bdays.length}</span></h2>
+          <p class="care-card__sub">Скоро праздник — нажмите на клиента, чтобы отправить готовое поздравление.</p>
+        </div>
+      </div>
+      <div class="care-card__list">${bdays.map(birthdayRowHtml).join('')}</div>
+    </section>` : '';
+  const threshold = S.winbackThreshold(db.settings);
+  const winbackCard = winbacks.length ? `<section class="care-card care-card--winback" aria-labelledby="care-winback-title">
+      <div class="care-card__head">
+        <span class="care-card__icon" aria-hidden="true">${icon('message', 18)}</span>
+        <div class="care-card__titles">
+          <h2 class="care-card__title" id="care-winback-title">Давно не были <span class="care-card__count">${winbacks.length}</span></h2>
+          <p class="care-card__sub">Визита не было дольше ${threshold} ${S.plural(threshold, 'дня', 'дней', 'дней')}, а новой записи нет — нажмите, чтобы напомнить о себе.</p>
+        </div>
+      </div>
+      <div class="care-card__list">${winbacks.map(winbackRowHtml).join('')}</div>
+    </section>` : '';
+  return `<div class="care-stack">${bdayCard}${winbackCard}</div>`;
+}
+
 export function clientsListHtml(db, state) {
   const q = String(state.clientQuery || '').trim().toLowerCase();
   const qDigits = q.replace(/\D/g, '');
@@ -385,6 +445,7 @@ export function viewClients(db, state) {
   }
 
   return `<div class="page">${head}
+    ${careStackHtml(db)}
     <div class="searchbox">
       ${icon('search', 18)}
       <input type="search" id="client-search" class="input" placeholder="Поиск по имени или телефону" value="${esc(state.clientQuery || '')}" aria-label="Поиск клиентов" autocomplete="off">
@@ -703,11 +764,26 @@ export function confirmSampleText(settings) {
   }, settings || {});
 }
 
+export function winbackSampleText(settings) {
+  const last = {
+    date: S.addDays(S.todayISO(), -72),
+    start: '10:00',
+    items: [{ name: 'Шугаринг глубокое бикини' }],
+  };
+  return S.buildWinbackText({ name: 'Анна Соколова' }, last, 72, settings || {});
+}
+
+export function birthdaySampleText(settings) {
+  return S.buildBirthdayText({ name: 'Анна Соколова' }, settings || {}, S.addDays(S.todayISO(), 3));
+}
+
 export function viewSettings(db, state) {
   const s = db.settings;
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const smsSample = smsSampleText(s);
   const confirmSample = confirmSampleText(s);
+  const winbackSample = winbackSampleText(s);
+  const birthdaySample = birthdaySampleText(s);
 
   const hoursStart = Array.from({ length: 17 }, (_, i) => i + 6);
   const hoursEnd = Array.from({ length: 17 }, (_, i) => i + 7);
@@ -877,6 +953,54 @@ export function viewSettings(db, state) {
         </div>
       </section>
 
+      <section class="card settings-card">
+        <h2 class="card__title">Давно не были</h2>
+        <p class="card__sub">Клиенты с выполненным визитом старше выбранного срока и без новой записи появляются в разделе «Клиенты». Нажмите на клиента — откроется готовое сообщение для SMS или WhatsApp. После отправки клиент скрывается из списка на ${S.WINBACK_COOLDOWN_DAYS} дней.</p>
+        <div class="settings-row">
+          <label class="field__label" for="set-winback-days" style="margin:0">Нет визитов дольше</label>
+          <select class="input select input--auto" id="set-winback-days" data-setting="winbackDays">
+            ${S.WINBACK_OPTIONS.map((d) => `<option value="${d}" ${d === S.winbackThreshold(s) ? 'selected' : ''}>${d} ${S.plural(d, 'день', 'дня', 'дней')}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="set-winback-template">Шаблон сообщения</label>
+          <textarea class="input" id="set-winback-template" rows="3" maxlength="400" spellcheck="false" placeholder="${esc(S.DEFAULT_WINBACK_TEMPLATE)}">${esc(S.winbackTemplate(s))}</textarea>
+          <p class="field__hint">Подставляются: <code>{имя}</code>, <code>{клиент}</code>, <code>{дата}</code> — дата последнего визита, <code>{дней}</code> — сколько прошло (например, «72 дня»), <code>{услуги}</code> — услуги последнего визита, <code>{мастер}</code>.</p>
+        </div>
+        <div class="sms-preview">
+          <div class="sms-preview__head"><span>Пример сообщения</span><span id="winback-counter">${esc(S.smsCounterText(winbackSample))}</span></div>
+          <p class="sms-preview__text" id="winback-preview">${esc(winbackSample)}</p>
+        </div>
+        <div class="sms-foot">
+          <p class="field__hint">Приложение само сообщения не отправляет: откроется «Сообщения» или WhatsApp с готовым текстом.</p>
+          <button type="button" class="btn btn-quiet btn-sm" data-action="reset-winback-template">${icon('refresh', 15)} Сбросить шаблон</button>
+        </div>
+      </section>
+
+      <section class="card settings-card">
+        <h2 class="card__title">День рождения</h2>
+        <p class="card__sub">Клиенты с днём рождения в выбранном окне появляются в разделе «Клиенты» — останется нажать и отправить поздравление. После отправки оно не показывается до следующего года. День рождения укажите в карточке клиента (кнопка «Изменить»); год можно любой.</p>
+        <div class="settings-row">
+          <label class="field__label" for="set-birthday-days" style="margin:0">Напоминать заранее</label>
+          <select class="input select input--auto" id="set-birthday-days" data-setting="birthdayDays">
+            ${S.BIRTHDAY_WINDOW_OPTIONS.map((d) => `<option value="${d}" ${d === S.birthdayWindowDays(s) ? 'selected' : ''}>${d === 0 ? 'В день рождения' : `За ${d} ${S.plural(d, 'день', 'дня', 'дней')}`}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="set-birthday-template">Шаблон поздравления</label>
+          <textarea class="input" id="set-birthday-template" rows="3" maxlength="400" spellcheck="false" placeholder="${esc(S.DEFAULT_BIRTHDAY_TEMPLATE)}">${esc(S.birthdayTemplate(s))}</textarea>
+          <p class="field__hint">Подставляются: <code>{имя}</code>, <code>{клиент}</code>, <code>{дата}</code> — дата дня рождения, <code>{мастер}</code>. Можно добавить свой подарок — например, скидку или комплимент на следующий визит.</p>
+        </div>
+        <div class="sms-preview">
+          <div class="sms-preview__head"><span>Пример сообщения</span><span id="birthday-counter">${esc(S.smsCounterText(birthdaySample))}</span></div>
+          <p class="sms-preview__text" id="birthday-preview">${esc(birthdaySample)}</p>
+        </div>
+        <div class="sms-foot">
+          <p class="field__hint">Приложение само сообщения не отправляет: откроется «Сообщения» или WhatsApp с готовым текстом.</p>
+          <button type="button" class="btn btn-quiet btn-sm" data-action="reset-birthday-template">${icon('refresh', 15)} Сбросить шаблон</button>
+        </div>
+      </section>
+
       ${installCard}
 
       <section class="card settings-card">
@@ -913,7 +1037,7 @@ export function viewSettings(db, state) {
         <input type="file" id="import-file" accept=".json,application/json" class="is-hidden">
       </section>
 
-      <p class="about"><b>Смена</b> · версия 1.4. Данные хранятся только на этом устройстве, в локальном хранилище браузера. Регулярно делайте резервную копию, чтобы не потерять записи при очистке браузера.</p>
+      <p class="about"><b>Смена</b> · версия 1.5. Данные хранятся только на этом устройстве, в локальном хранилище браузера. Регулярно делайте резервную копию, чтобы не потерять записи при очистке браузера.</p>
     </div>
   </div>`;
 }

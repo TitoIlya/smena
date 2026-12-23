@@ -285,6 +285,8 @@ body.modal-open { overflow: hidden; }
 .profile__phone { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--rose); text-decoration: none; }
 .profile__phone:hover { text-decoration: underline; }
 .profile__phone--none { color: var(--muted); font-weight: 500; }
+.profile__bday { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; font-weight: 550; line-height: 1.35; color: #8B3A67; }
+.profile__bday svg { flex: none; color: var(--rose); }
 
 .profile__stats { display: grid; grid-template-columns: repeat(3, 1fr) 1.25fr; gap: 8px; margin-bottom: 16px; }
 
@@ -694,6 +696,10 @@ body.modal-open { overflow: hidden; }
   .client-row__side { max-width: 42%; }
   .client-row__chev { display: none; }
 
+  .care-card { padding: 12px 10px 10px; border-radius: 20px; }
+  .care-row { gap: 9px; padding: 8px 8px 8px 8px; }
+  .care-row__chev { display: none; }
+
   .service-row { padding: 13px 16px; gap: 10px; }
   .service-group__head { padding: 14px 16px 6px; }
 
@@ -743,6 +749,8 @@ body.modal-open { overflow: hidden; }
   .remind-box__actions .btn { flex: 1 1 auto; }
   .remind-box__actions [data-remind-copy] { flex: 1 1 auto; }
   .remind-box__actions [data-confirm-copy] { flex: 1 1 auto; }
+  .remind-box__actions [data-care-copy] { flex: 1 1 auto; }
+  .sheet__foot [data-care-mark] { flex: 1 1 auto; }
   .remind-box__actions [data-remind-reset] { flex-basis: 100%; margin-left: 0; justify-content: flex-start; height: 34px; }
   .sms-foot .btn { flex: 1 1 auto; }
 }

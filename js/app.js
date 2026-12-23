@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { esc, toast, closeSheet, sheetOpen, confirmOpen, dismissConfirm, confirmDialog } from './ui.js';
 import * as V from './views.js';
 import { openApptForm } from './dialog-appt.js';
-import { openClientCard, openClientForm } from './dialog-clients.js';
+import { openClientCard, openClientForm, openClientCareSheet } from './dialog-clients.js';
 import { openServiceForm, openExpenseForm } from './dialog-catalog.js';
 import * as P from './push.js';
 
@@ -396,6 +396,20 @@ async function handleAction(action, data) {
       render();
       toast('Шаблон подтверждения сброшен');
       break;
+    case 'reset-winback-template':
+      ctx.db.settings.winbackTemplate = S.DEFAULT_WINBACK_TEMPLATE;
+      ctx.save();
+      render();
+      toast('Шаблон «Давно не были» сброшен');
+      break;
+    case 'reset-birthday-template':
+      ctx.db.settings.birthdayTemplate = S.DEFAULT_BIRTHDAY_TEMPLATE;
+      ctx.save();
+      render();
+      toast('Шаблон поздравления сброшен');
+      break;
+    case 'open-birthday': openClientCareSheet('birthday', data.id); break;
+    case 'open-winback': openClientCareSheet('winback', data.id); break;
     case 'ask-notify': askNotify(); break;
     case 'push-connect': connectPush(); break;
     case 'push-sync': syncPushManual(); break;
@@ -615,6 +629,14 @@ function bindEvents() {
       ctx.db.settings.confirmTemplate = target.value.slice(0, 400);
       ctx.save();
       updateConfirmPreview(target.value);
+    } else if (target.id === 'set-winback-template') {
+      ctx.db.settings.winbackTemplate = target.value.slice(0, 400);
+      ctx.save();
+      updateWinbackPreview(target.value);
+    } else if (target.id === 'set-birthday-template') {
+      ctx.db.settings.birthdayTemplate = target.value.slice(0, 400);
+      ctx.save();
+      updateBirthdayPreview(target.value);
     }
   });
 
@@ -643,6 +665,26 @@ function bindEvents() {
       ctx.db.settings.confirmTemplate = val;
       ctx.save();
       updateConfirmPreview(val);
+      return;
+    }
+    if (target.id === 'set-winback-template') {
+      let val = target.value.trim();
+      if (!val) val = S.DEFAULT_WINBACK_TEMPLATE;
+      val = val.slice(0, 400);
+      target.value = val;
+      ctx.db.settings.winbackTemplate = val;
+      ctx.save();
+      updateWinbackPreview(val);
+      return;
+    }
+    if (target.id === 'set-birthday-template') {
+      let val = target.value.trim();
+      if (!val) val = S.DEFAULT_BIRTHDAY_TEMPLATE;
+      val = val.slice(0, 400);
+      target.value = val;
+      ctx.db.settings.birthdayTemplate = val;
+      ctx.save();
+      updateBirthdayPreview(val);
       return;
     }
     const field = target.closest('[data-setting]');
@@ -740,6 +782,24 @@ function updateConfirmPreview(template) {
   counter.textContent = S.smsCounterText(text);
 }
 
+function updateWinbackPreview(template) {
+  const preview = document.getElementById('winback-preview');
+  const counter = document.getElementById('winback-counter');
+  if (!preview || !counter) return;
+  const text = V.winbackSampleText({ ...ctx.db.settings, winbackTemplate: template });
+  preview.textContent = text;
+  counter.textContent = S.smsCounterText(text);
+}
+
+function updateBirthdayPreview(template) {
+  const preview = document.getElementById('birthday-preview');
+  const counter = document.getElementById('birthday-counter');
+  if (!preview || !counter) return;
+  const text = V.birthdaySampleText({ ...ctx.db.settings, birthdayTemplate: template });
+  preview.textContent = text;
+  counter.textContent = S.smsCounterText(text);
+}
+
 function applySetting(key, value) {
   const s = ctx.db.settings;
   if (key === 'workStart' || key === 'workEnd') {
@@ -756,6 +816,12 @@ function applySetting(key, value) {
     const v = Number(value);
     s.reminderMin = S.REMINDER_OPTIONS.includes(v) ? v : S.REMINDER_DEFAULT_MIN;
     s.reminderV2 = true;
+  } else if (key === 'winbackDays') {
+    const v = Number(value);
+    s.winbackDays = S.WINBACK_OPTIONS.includes(v) ? v : S.WINBACK_DEFAULT_DAYS;
+  } else if (key === 'birthdayDays') {
+    const v = Number(value);
+    s.birthdayDays = S.BIRTHDAY_WINDOW_OPTIONS.includes(v) ? v : S.BIRTHDAY_WINDOW_DEFAULT;
   } else if (key === 'masterName') {
     s.masterName = String(value).trim().slice(0, 60) || 'Мастер';
   } else if (key === 'specialty') {

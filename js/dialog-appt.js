@@ -23,17 +23,17 @@ export function defaultNewTime(date) {
 
 // ---------- ссылки на SMS / WhatsApp и копирование текста ----------
 
-function smsHref(phone, text) {
+export function smsHref(phone, text) {
   // iOS понимает body только после «&», Android — после «?»
   const sep = S.isIOS() ? '&' : '?';
   return `sms:${S.phoneLink(phone)}${sep}body=${encodeURIComponent(text)}`;
 }
 
-function whatsAppHref(phone, text) {
+export function whatsAppHref(phone, text) {
   return `https://wa.me/${S.phoneDigits(phone)}?text=${encodeURIComponent(text)}`;
 }
 
-function openLink(href, newTab) {
+export function openLink(href, newTab) {
   const a = document.createElement('a');
   a.href = href;
   a.style.display = 'none';
@@ -46,7 +46,7 @@ function openLink(href, newTab) {
   a.remove();
 }
 
-async function copyText(text) {
+export async function copyText(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
